@@ -1,0 +1,2158 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#3C6B56">
+<title>社區管理系統</title>
+<style>
+html,body{margin:0;padding:0;background:#F7F3EC;font-family:'標楷體','DFKai-SB','BiauKai',serif}
+#root{min-height:100vh}
+@keyframes slideIn{from{transform:translateX(-100%)}to{transform:translateX(0)}}
+@keyframes fadeUp{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes marquee{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}
+.mq{display:inline-block;white-space:nowrap;animation:marquee 22s linear infinite}
+input,textarea,select,button{font-family:inherit}
+input::placeholder,textarea::placeholder{color:#B5AFA6}
+</style>
+</head>
+<body><div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+window.firedb=null;window.dbMode='local';
+function initFirebase(){
+  var s1=document.createElement('script');
+  s1.src='https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js';
+  s1.onload=function(){
+    var s2=document.createElement('script');
+    s2.src='https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js';
+    s2.onload=function(){
+      try{
+        firebase.initializeApp({
+          apiKey:"AIzaSyDUa5iD33f0Crv4Pq2IbKD2Sadkkdsenp0",
+          authDomain:"yinghan-community-db.firebaseapp.com",
+          projectId:"yinghan-community-db",
+          storageBucket:"yinghan-community-db.firebasestorage.app",
+          messagingSenderId:"562651713458",
+          appId:"1:562651713458:web:31b7c65b1bda1d394b5eab"
+        });
+        window.firedb=firebase.firestore();
+        window.dbMode='cloud';
+        if(window.onFirebaseReady)window.onFirebaseReady();
+      }catch(e){console.error(e)}
+    };
+    document.head.appendChild(s2);
+  };
+  document.head.appendChild(s1);
+}
+initFirebase();
+</script>
+<script type="text/babel" data-presets="react">
+const {useState,useEffect,useCallback,useRef,useMemo}=React;
+
+// ═══════════ DB ═══════════
+const db={
+  async g(k){
+    try{
+      if(window.firedb){
+        const d=await window.firedb.collection('cms').doc(k).get();
+        if(d.exists){
+          const v=d.data().v;
+          try{localStorage.setItem('cms_'+k,JSON.stringify(v))}catch{}
+          return v;
+        }
+        return null;
+      }
+      const v=localStorage.getItem('cms_'+k);
+      return v?JSON.parse(v):null;
+    }catch{
+      try{const v=localStorage.getItem('cms_'+k);return v?JSON.parse(v):null}catch{return null}
+    }
+  },
+  async s(k,v){
+    try{localStorage.setItem('cms_'+k,JSON.stringify(v))}catch{}
+    try{if(window.firedb)await window.firedb.collection('cms').doc(k).set({v,t:Date.now()})}catch(e){console.error(e)}
+  },
+  async d(k){
+    try{localStorage.removeItem('cms_'+k)}catch{}
+    try{if(window.firedb)await window.firedb.collection('cms').doc(k).delete()}catch(e){console.error(e)}
+  },
+  // Live subscription
+  sub(k,cb){
+    if(!window.firedb){
+      const v=localStorage.getItem('cms_'+k);
+      cb(v?JSON.parse(v):null);
+      return ()=>{};
+    }
+    return window.firedb.collection('cms').doc(k).onSnapshot(d=>{
+      const v=d.exists?d.data().v:null;
+      try{if(v!==null)localStorage.setItem('cms_'+k,JSON.stringify(v))}catch{}
+      cb(v);
+    });
+  }
+};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const td=()=>new Date().toISOString().slice(0,10);
+const fmt=d=>d?d.slice(0,4)+'/'+d.slice(5,7)+'/'+d.slice(8,10):"";
+const FT="'標楷體','DFKai-SB','BiauKai',serif";
+const nowTs=()=>Date.now();
+
+// ═══ 千歲綠・和紙白・木質大地色系 ═══
+const P={
+  bg:"#F7F3EC",bgW:"#EDE9E0",card:"#FFFEFA",
+  pri:"#3C6B56",priD:"#2B4E3E",priL:"#E5EDE8",priXL:"#F0F4F1",
+  acc:"#A67C52",accL:"#F5EDE3",
+  grn:"#4E8B68",grnL:"#E8F2EC",
+  red:"#B5574B",redL:"#F8EDEB",
+  orn:"#C4964C",ornL:"#FBF3E6",
+  blu:"#5B7FA3",bluL:"#EBF0F5",
+  ink:"#2C2820",txt:"#3E3A34",txt2:"#7D7770",txt3:"#B5AFA6",
+  bdr:"#DDD8D0",
+  shd:"0 1px 4px rgba(44,40,32,.06),0 4px 16px rgba(44,40,32,.04)"
+};
+
+const Z={
+  shell:{fontFamily:FT,background:P.bg,minHeight:"100vh",color:P.txt,fontSize:16,lineHeight:1.7,maxWidth:480,margin:"0 auto",position:"relative",paddingBottom:80},
+  hdr:{background:"linear-gradient(135deg,"+P.pri+","+P.priD+")",color:"#FFFEFA",padding:"12px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:100},
+  main:{padding:"14px 14px 20px"},
+  card:{background:P.card,borderRadius:16,padding:18,marginBottom:10,boxShadow:P.shd,border:"1px solid "+P.bdr},
+  inp:{width:"100%",padding:"12px 14px",borderRadius:12,border:"1.5px solid "+P.bdr,fontSize:16,fontFamily:FT,boxSizing:"border-box",marginBottom:8,background:"#FDFCF9",outline:"none"},
+  sel:{width:"100%",padding:"12px 14px",borderRadius:12,border:"1.5px solid "+P.bdr,fontSize:16,fontFamily:FT,boxSizing:"border-box",marginBottom:8,background:"#FDFCF9",outline:"none",appearance:"none"},
+  txa:{width:"100%",padding:"12px 14px",borderRadius:12,border:"1.5px solid "+P.bdr,fontSize:16,fontFamily:FT,boxSizing:"border-box",marginBottom:8,background:"#FDFCF9",outline:"none",minHeight:70,resize:"vertical"},
+  btn:{padding:"12px 20px",borderRadius:12,border:"none",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:FT,display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6},
+  tile:{background:P.card,borderRadius:18,padding:"22px 10px",textAlign:"center",boxShadow:P.shd,border:"1px solid "+P.bdr,cursor:"pointer",position:"relative"},
+  nav:{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:480,background:P.card,borderTop:"1px solid "+P.bdr,display:"flex",justifyContent:"space-around",padding:"6px 0 12px",zIndex:200},
+  navBtn:{display:"flex",flexDirection:"column",alignItems:"center",cursor:"pointer",border:"none",background:"none",fontFamily:FT,padding:"4px 10px",color:P.txt3},
+  ov:{position:"fixed",top:0,left:0,right:0,bottom:0,background:"rgba(44,40,32,.3)",zIndex:240},
+  dw:{position:"fixed",top:0,left:0,bottom:0,width:280,background:P.card,zIndex:250,boxShadow:"4px 0 24px rgba(44,40,32,.12)",overflowY:"auto",animation:"slideIn .25s ease-out"},
+  dwH:{padding:"28px 22px 20px",borderBottom:"1px solid "+P.bdr},
+  dwI:{padding:"14px 22px",display:"flex",alignItems:"center",gap:14,cursor:"pointer",borderBottom:"1px solid "+P.bdr,fontSize:15,fontWeight:500,color:P.txt},
+  toast:{position:"fixed",top:72,left:"50%",transform:"translateX(-50%)",color:"#FFFEFA",padding:"12px 28px",borderRadius:14,zIndex:999,fontSize:15,fontWeight:700,boxShadow:"0 4px 20px rgba(44,40,32,.2)",animation:"fadeUp .3s",whiteSpace:"nowrap"},
+  mBg:{position:"fixed",top:0,left:0,right:0,bottom:0,background:"rgba(44,40,32,.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:300,padding:16},
+  mBox:{background:P.card,borderRadius:22,padding:22,width:"100%",maxWidth:440,maxHeight:"85vh",overflowY:"auto"},
+  tabBtn:{flex:1,padding:"10px 6px",border:"none",borderRadius:10,fontSize:14,fontWeight:600,cursor:"pointer",background:"transparent",color:P.txt2,fontFamily:FT},
+  tabAct:{background:P.card,color:P.pri,boxShadow:"0 1px 4px rgba(44,40,32,.08)"},
+  th:{padding:"8px 6px",textAlign:"right",borderBottom:"2px solid "+P.pri,fontSize:12,fontWeight:700},
+  td:{padding:"8px 6px",textAlign:"right",fontSize:12},
+  mqBar:{background:"linear-gradient(90deg,#D4C28E,#C4A962)",color:"#4A3F28",padding:"8px 0",fontSize:13,fontWeight:700,overflow:"hidden"}
+};
+
+// ═══ 共用 UI ═══
+const HBtn=({children,onClick,style})=><button onClick={onClick} style={{background:"rgba(255,254,250,.15)",border:"none",color:"#FFFEFA",fontSize:22,cursor:"pointer",padding:"4px 10px",borderRadius:10,lineHeight:1,fontFamily:FT,...(style||{})}}>{children}</button>;
+const Card=({children,style,onClick})=><div onClick={onClick} style={{...Z.card,...(style||{}),...(onClick?{cursor:"pointer"}:{})}}>{children}</div>;
+const CT=({children,color,sub})=><div style={{marginBottom:sub?4:12}}><div style={{fontSize:17,fontWeight:800,color:color||P.pri}}>{children}</div>{sub&&<div style={{fontSize:13,color:P.txt2,marginTop:2}}>{sub}</div>}</div>;
+const Lb=({children})=><label style={{fontSize:13,fontWeight:600,color:P.txt2,display:"block",marginBottom:3,marginTop:6}}>{children}</label>;
+const Inp=p=><input {...p} style={{...Z.inp,...(p.style||{})}}/>;
+const Sel=({children,...p})=><select {...p} style={{...Z.sel,...(p.style||{})}}>{children}</select>;
+const Txa=p=><textarea {...p} style={{...Z.txa,...(p.style||{})}}/>;
+const Btn=({children,onClick,bg,color,style,disabled,type})=><button type={type||"button"} onClick={onClick} disabled={disabled} style={{...Z.btn,background:bg||P.pri,color:color||"#FFFEFA",opacity:disabled?.45:1,cursor:disabled?"not-allowed":"pointer",...(style||{})}}>{children}</button>;
+const Grid2=({children,g,cols})=><div style={{display:"grid",gridTemplateColumns:"repeat("+(cols||2)+",1fr)",gap:g||8}}>{children}</div>;
+const Empty=({children,icon})=><div style={{textAlign:"center",padding:"40px 20px",color:P.txt3}}><div style={{fontSize:36,marginBottom:10}}>{icon||"（空）"}</div><div style={{fontSize:14}}>{children}</div></div>;
+const Tag=({children,bg,color})=><span style={{display:"inline-block",padding:"2px 10px",borderRadius:12,background:bg||P.priL,color:color||P.pri,fontSize:12,fontWeight:700}}>{children}</span>;
+const Modal=({open,onClose,title,children,wide})=>open?<div style={Z.mBg} onClick={onClose}><div style={{...Z.mBox,maxWidth:wide?520:440}} onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}><div style={{fontSize:18,fontWeight:800,color:P.pri}}>{title}</div><button onClick={onClose} style={{background:"none",border:"none",fontSize:24,cursor:"pointer",color:P.txt2,padding:0}}>×</button></div>{children}</div></div>:null;
+const Toast=({msg,type})=>msg?<div style={{...Z.toast,background:type==='err'?P.red:(type==='ok'?P.grn:P.pri)}}>{msg}</div>:null;
+const Row=({label,value,strong})=><div style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px dashed "+P.bdr,fontSize:14}}><span style={{color:P.txt2}}>{label}</span><span style={{fontWeight:strong?700:500,color:P.txt}}>{value}</span></div>;
+const Divider=()=><div style={{height:1,background:P.bdr,margin:"10px 0"}}/>;
+
+// ═══ 預設資料 ═══
+const DEFAULT_SETTINGS={
+  communityName:"社區管理系統",
+  adminTitle:"管理中心",
+  residentTitle:"住戶端",
+  marquee:"歡迎使用社區管理系統",
+  quorumRatio:2/3,
+  resolutionNormal:0.5,
+  resolutionMajor:0.75,
+  majorRatioOfAll:0.5,
+  meetingDate:"",            // 下次區權會日期 yyyy-mm-dd
+  checkinTime:"09:00",       // 報到時間
+  meetingTime:"10:00",       // 開會時間
+  meetingHeadline:"",
+  voteCountdownSec:120,
+  maxProxyPerUnit:1          // 一戶最多可被委託幾戶（不得超過 總戶數/5）
+};
+
+const DEFAULT_MODULES=[
+  {k:"finance",n:"財務報表"},
+  {k:"journal",n:"工作日誌"},
+  {k:"repair",n:"修繕紀錄"},
+  {k:"meeting",n:"會議紀錄"},
+  {k:"event",n:"活動紀錄"},
+  {k:"announce",n:"公告"}
+];
+
+// Keys helper (per-community scope)
+const K=(cid,name)=>`c_${cid}_${name}`;
+
+// Permission helper
+const canSee=(user,community,moduleKey)=>{
+  if(!user)return false;
+  if(user.role==='super')return true;
+  if(user.role==='admin')return true;
+  if(user.role==='assist')return true; // 助理可看
+  if(user.role==='resident'){
+    const unit=(community?.units||[]).find(u=>u.id===user.unitId);
+    if(!unit)return false;
+    // 所有住戶可看公告
+    if(moduleKey==='announce')return true;
+    // 其他模組看 perms
+    const perms=unit.perms||{};
+    return !!perms[moduleKey];
+  }
+  return false;
+};
+
+// weighted vote util: default weighted by 坪數; unit weight = ping (坪)
+const totalPingOf=(units)=>{
+  return (units||[]).reduce((s,u)=>s+(parseFloat(u.ping)||0),0);
+};
+const unitPing=(unit)=>parseFloat(unit?.ping)||0;
+
+// 優先使用管理者手動輸入的總戶數/總坪數；否則以住戶清單自動計算
+const effectiveTotalUnits=(community,units)=>{
+  const m=parseInt(community?.manualTotalUnits);
+  return (m&&m>0)?m:(units||[]).length;
+};
+const effectiveTotalPing=(community,units)=>{
+  const m=parseFloat(community?.manualTotalPing);
+  return (m&&m>0)?m:totalPingOf(units);
+};
+
+// Format helpers
+const n2=n=>{n=parseFloat(n)||0;return n.toFixed(2).replace(/\.?0+$/,'')};
+const pct=x=>(x*100).toFixed(1)+'%';
+const moneyFmt=n=>{n=parseInt(n)||0;return n.toLocaleString('zh-TW')};
+
+// ═══ 根元件：登入 / 角色分派 ═══
+function App(){
+  const [user,setUser]=useState(null);
+  const [toast,setToast]=useState("");
+  const [toastType,setToastType]=useState("");
+  const [dbReady,setDbReady]=useState(window.dbMode==='cloud');
+
+  useEffect(()=>{
+    window.onFirebaseReady=()=>setDbReady(true);
+    // Restore session
+    try{
+      const s=localStorage.getItem('cms_session');
+      if(s){
+        const u=JSON.parse(s);
+        if(u&&u.role)setUser(u);
+      }
+    }catch{}
+  },[]);
+
+  const showToast=(msg,type)=>{
+    setToast(msg);setToastType(type||'');
+    setTimeout(()=>setToast(""),2300);
+  };
+  const login=(u)=>{
+    setUser(u);
+    try{localStorage.setItem('cms_session',JSON.stringify(u))}catch{}
+  };
+  const logout=()=>{
+    setUser(null);
+    try{localStorage.removeItem('cms_session')}catch{}
+  };
+
+  let view=null;
+  if(!user)view=<Login onLogin={login} toast={showToast}/>;
+  else if(user.role==='super')view=<SuperAdmin user={user} logout={logout} toast={showToast}/>;
+  else if(user.role==='admin')view=<AdminApp user={user} logout={logout} toast={showToast}/>;
+  else if(user.role==='assist')view=<AdminApp user={user} logout={logout} toast={showToast} assistMode/>;
+  else if(user.role==='resident')view=<ResidentApp user={user} logout={logout} toast={showToast}/>;
+
+  return <div style={Z.shell}>
+    <Toast msg={toast} type={toastType}/>
+    {!dbReady&&<div style={{background:P.ornL,color:P.orn,padding:"6px 14px",fontSize:12,textAlign:"center"}}>☁ 雲端連線中…本機資料仍可使用</div>}
+    {view}
+  </div>;
+}
+
+// ═══ 登入畫面 ═══
+function Login({onLogin,toast}){
+  const [tab,setTab]=useState('admin'); // super / admin / resident
+  const [account,setAccount]=useState("");
+  const [pw,setPw]=useState("");
+  const [cid,setCid]=useState("");
+  const [unit,setUnit]=useState("");
+  const [communities,setCommunities]=useState([]);
+
+  useEffect(()=>{
+    (async()=>{
+      const list=await db.g('communities')||[];
+      setCommunities(list);
+      if(list[0])setCid(list[0].id);
+    })();
+  },[]);
+
+  const doLogin=async()=>{
+    if(tab==='super'){
+      // Super admin：固定帳密（不顯示於登入頁）
+      // 預設：loudhuang / loudhuang2024
+      if(account==='loudhuang'&&pw==='loudhuang2024'){
+        onLogin({role:'super',name:'Loud Huang',id:'super'});
+        return;
+      }
+      toast("總管理者帳號或密碼錯誤",'err');
+      return;
+    }
+    if(tab==='admin'){
+      // Admin / 助理（助理由管理者於各社區內建立）
+      const all=await db.g('admins')||[];
+      const hit=all.find(a=>a.account===account&&a.pw===pw);
+      if(hit){
+        onLogin({role:hit.isAssist?'assist':'admin',id:hit.id,name:hit.name,account:hit.account,cid:hit.cid,perms:hit.perms||{}});
+        return;
+      }
+      toast("帳號或密碼錯誤",'err');
+      return;
+    }
+    // Resident
+    if(!cid){toast("請選擇社區",'err');return}
+    const com=communities.find(c=>c.id===cid);
+    if(!com){toast("社區不存在",'err');return}
+    const units=await db.g(K(cid,'units'))||com.units||[];
+    const u=units.find(x=>x.unitNo===unit&&(x.pw||'1234')===pw);
+    if(!u){toast("戶號或密碼錯誤",'err');return}
+    onLogin({role:'resident',id:u.id,unitId:u.id,unitNo:u.unitNo,name:u.owner||u.unitNo,cid});
+  };
+
+  const tabStyle=(k)=>({...Z.tabBtn,...(tab===k?Z.tabAct:{}),fontSize:13});
+
+  return <div style={{padding:"40px 18px",maxWidth:420,margin:"0 auto"}}>
+    <div style={{textAlign:"center",marginBottom:26}}>
+      <div style={{fontSize:44,marginBottom:6}}>🏡</div>
+      <div style={{fontSize:24,fontWeight:800,color:P.pri}}>社區管理系統</div>
+      <div style={{fontSize:13,color:P.txt2,marginTop:4}}>LoudHuang 監製</div>
+    </div>
+    <Card>
+      <div style={{display:"flex",background:P.bgW,borderRadius:12,padding:4,marginBottom:16,gap:2}}>
+        <button onClick={()=>{setTab('super');setAccount('');setPw('')}} style={tabStyle('super')}>總管理者</button>
+        <button onClick={()=>{setTab('admin');setAccount('');setPw('')}} style={tabStyle('admin')}>管理者</button>
+        <button onClick={()=>{setTab('resident');setAccount('');setPw('')}} style={tabStyle('resident')}>住戶</button>
+      </div>
+      {tab==='super'&&<>
+        <div style={{fontSize:12,color:P.txt3,marginBottom:8,padding:"8px 10px",background:P.priXL,borderRadius:8}}>
+          🛡 總管理者：建立社區、管理者帳號與密碼
+        </div>
+        <Lb>帳號</Lb>
+        <Inp value={account} onChange={e=>setAccount(e.target.value)} placeholder="請輸入帳號"/>
+        <Lb>密碼</Lb>
+        <Inp type="password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="請輸入密碼"/>
+      </>}
+      {tab==='admin'&&<>
+        <div style={{fontSize:12,color:P.txt3,marginBottom:8,padding:"8px 10px",background:P.priXL,borderRadius:8}}>
+          👤 管理者：管理社區事務、建立住戶與助理帳號
+        </div>
+        <Lb>帳號</Lb>
+        <Inp value={account} onChange={e=>setAccount(e.target.value)} placeholder="請輸入帳號"/>
+        <Lb>密碼</Lb>
+        <Inp type="password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="請輸入密碼"/>
+      </>}
+      {tab==='resident'&&<>
+        <Lb>社區</Lb>
+        <Sel value={cid} onChange={e=>setCid(e.target.value)}>
+          <option value="">請選擇…</option>
+          {communities.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+        </Sel>
+        <Lb>戶號</Lb>
+        <Inp value={unit} onChange={e=>setUnit(e.target.value)} placeholder="例：A-301"/>
+        <Lb>密碼（預設 1234）</Lb>
+        <Inp type="password" value={pw} onChange={e=>setPw(e.target.value)} placeholder="請輸入密碼"/>
+      </>}
+      <Btn onClick={doLogin} style={{width:"100%",marginTop:10}}>登入</Btn>
+    </Card>
+  </div>;
+}
+
+// ═══════════════════════════════════════════
+// Super Admin：一個社區＝一組管理者帳密（合併表單）
+// ═══════════════════════════════════════════
+function SuperAdmin({user,logout,toast}){
+  const [communities,setCommunities]=useState([]);
+  const [admins,setAdmins]=useState([]);
+  const [edit,setEdit]=useState(null);
+
+  const reload=useCallback(async()=>{
+    setCommunities(await db.g('communities')||[]);
+    setAdmins(await db.g('admins')||[]);
+  },[]);
+  useEffect(()=>{reload()},[reload]);
+
+  // 儲存社區 + 其主要管理者帳號（一次到位）
+  const saveBundle=async(d)=>{
+    // d = {cid?, comName, adminId?, adminName, account, pw}
+    if(!d.comName||!d.adminName||!d.account||!d.pw){alert("所有欄位必填");return}
+    // 檢查帳號重複
+    const dup=admins.find(a=>a.account===d.account&&a.id!==d.adminId);
+    if(dup){alert("此管理者帳號已被使用，請換一個");return}
+
+    let comsList=[...communities];
+    let cid=d.cid;
+    if(cid){
+      const i=comsList.findIndex(x=>x.id===cid);
+      if(i>=0)comsList[i]={...comsList[i],name:d.comName};
+    }else{
+      cid=uid();
+      comsList.push({id:cid,name:d.comName,units:[]});
+    }
+
+    let admsList=[...admins];
+    if(d.adminId){
+      const i=admsList.findIndex(x=>x.id===d.adminId);
+      if(i>=0)admsList[i]={...admsList[i],cid,name:d.adminName,account:d.account,pw:d.pw,isAssist:false};
+    }else{
+      admsList.push({id:uid(),cid,name:d.adminName,account:d.account,pw:d.pw,isAssist:false});
+    }
+
+    await db.s('communities',comsList);
+    await db.s('admins',admsList);
+    setCommunities(comsList);setAdmins(admsList);setEdit(null);
+    toast("已儲存",'ok');
+  };
+
+  const delBundle=async(cid)=>{
+    if(!confirm("確定刪除此社區與其管理者/助理帳號？社區內所有資料將一併消失"))return;
+    const comsList=communities.filter(x=>x.id!==cid);
+    const admsList=admins.filter(a=>a.cid!==cid);
+    await db.s('communities',comsList);
+    await db.s('admins',admsList);
+    setCommunities(comsList);setAdmins(admsList);
+    toast("已刪除",'ok');
+  };
+
+  // 每個社區對應的「主管理者」（isAssist=false 的第一個）
+  const mainAdmin=(cid)=>admins.find(a=>a.cid===cid&&!a.isAssist);
+
+  return <>
+    <header style={Z.hdr}>
+      <div style={{fontSize:16,fontWeight:800}}>🛡 總管理</div>
+      <HBtn onClick={logout} style={{fontSize:13,padding:"6px 12px"}}>登出</HBtn>
+    </header>
+    <div style={Z.main}>
+      <Btn onClick={()=>setEdit({comName:"",adminName:"",account:"",pw:""})} style={{width:"100%",marginBottom:12}}>＋ 新增社區 + 管理者</Btn>
+      {communities.length===0?<Empty icon="🏢">尚無社區，請點上方按鈕新增</Empty>:communities.map(c=>{
+        const ma=mainAdmin(c.id);
+        return <Card key={c.id}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{fontSize:17,fontWeight:800,color:P.pri}}>{c.name}</div>
+              <div style={{fontSize:13,color:P.txt2,marginTop:6}}>管理者：{ma?ma.name:<span style={{color:P.red}}>（尚未設定）</span>}</div>
+              <div style={{fontSize:12,color:P.txt3,marginTop:2}}>帳號：{ma?.account||"—"}　密碼：{ma?.pw||"—"}</div>
+              <div style={{fontSize:12,color:P.txt3,marginTop:4}}>總戶數 {(c.units||[]).length}，總坪數 {n2(totalPingOf(c.units))}</div>
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:4}}>
+              <Btn onClick={()=>setEdit({cid:c.id,adminId:ma?.id,comName:c.name,adminName:ma?.name||"",account:ma?.account||"",pw:ma?.pw||""})} bg={P.bluL} color={P.blu} style={{padding:"6px 12px",fontSize:13}}>編輯</Btn>
+              <Btn onClick={()=>delBundle(c.id)} bg={P.redL} color={P.red} style={{padding:"6px 12px",fontSize:13}}>刪除</Btn>
+            </div>
+          </div>
+        </Card>;
+      })}
+    </div>
+    {edit&&<BundleEditor d={edit} onSave={saveBundle} onClose={()=>setEdit(null)}/>}
+  </>;
+}
+
+function BundleEditor({d,onSave,onClose}){
+  const [f,setF]=useState({...d});
+  return <Modal open onClose={onClose} title={d.cid?"編輯社區 / 管理者":"新增社區 / 管理者"}>
+    <Lb>社區名稱 *</Lb>
+    <Inp value={f.comName} onChange={e=>setF({...f,comName:e.target.value})} placeholder="例：映含社區"/>
+    <Divider/>
+    <div style={{fontSize:13,fontWeight:700,color:P.pri,marginBottom:6}}>此社區的管理者</div>
+    <Lb>管理者姓名 *</Lb>
+    <Inp value={f.adminName} onChange={e=>setF({...f,adminName:e.target.value})} placeholder="例：王主任"/>
+    <Lb>管理者帳號 *</Lb>
+    <Inp value={f.account} onChange={e=>setF({...f,account:e.target.value})} placeholder="例：yinghan"/>
+    <Lb>管理者密碼 *</Lb>
+    <Inp value={f.pw} onChange={e=>setF({...f,pw:e.target.value})} placeholder="例：yinghan2024"/>
+    <div style={{fontSize:12,color:P.txt3,padding:"10px 0"}}>儲存後，管理者即可於登入頁「管理者」頁籤用上述帳密登入，管理住戶、助理、財務、區權會等。</div>
+    <Btn onClick={()=>onSave(f)} style={{width:"100%"}}>儲存</Btn>
+  </Modal>;
+}
+
+// 管理者建立助理
+function AssistantsModule({cid,user,toast}){
+  const [admins,setAdmins]=useState([]);
+  const [edit,setEdit]=useState(null);
+  const reload=useCallback(async()=>{setAdmins(await db.g('admins')||[])},[]);
+  useEffect(()=>{reload()},[reload]);
+  const mine=admins.filter(a=>a.cid===cid&&a.isAssist);
+  const save=async(a)=>{
+    let L=[...admins];
+    const rec={...a,cid,isAssist:true};
+    if(a.id){const i=L.findIndex(x=>x.id===a.id);if(i>=0)L[i]=rec}else{rec.id=uid();L.push(rec)}
+    await db.s('admins',L);setAdmins(L);setEdit(null);toast("已儲存",'ok');
+  };
+  const del=async(id)=>{
+    if(!confirm("確定刪除此助理帳號？"))return;
+    const L=admins.filter(x=>x.id!==id);
+    await db.s('admins',L);setAdmins(L);toast("已刪除",'ok');
+  };
+  return <>
+    <CT sub="助理可協助報到/委託，區權會結束可刪除">🤝 助理帳號</CT>
+    <Btn onClick={()=>setEdit({name:"",account:"",pw:""})} style={{width:"100%",marginBottom:10}}>＋ 新增助理</Btn>
+    {mine.length===0?<Empty icon="🤝">尚無助理帳號</Empty>:mine.map(a=><Card key={a.id}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+        <div style={{flex:1}}>
+          <div style={{fontSize:16,fontWeight:800,color:P.pri}}>{a.name} <Tag bg={P.ornL} color={P.orn}>助理</Tag></div>
+          <div style={{fontSize:12,color:P.txt3,marginTop:4}}>帳號：{a.account}</div>
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:4}}>
+          <Btn onClick={()=>setEdit(a)} bg={P.bluL} color={P.blu} style={{padding:"5px 10px",fontSize:12}}>編輯</Btn>
+          <Btn onClick={()=>del(a.id)} bg={P.redL} color={P.red} style={{padding:"5px 10px",fontSize:12}}>刪除</Btn>
+        </div>
+      </div>
+    </Card>)}
+    {edit&&<AssistantEditor a={edit} onSave={save} onClose={()=>setEdit(null)}/>}
+  </>;
+}
+
+function AssistantEditor({a,onSave,onClose}){
+  const [d,setD]=useState({...a});
+  const save=()=>{
+    if(!d.name||!d.account||!d.pw)return alert("所有欄位必填");
+    onSave(d);
+  };
+  return <Modal open onClose={onClose} title={a.id?"編輯助理":"新增助理"}>
+    <Lb>姓名 *</Lb>
+    <Inp value={d.name} onChange={e=>setD({...d,name:e.target.value})}/>
+    <Lb>帳號 *</Lb>
+    <Inp value={d.account} onChange={e=>setD({...d,account:e.target.value})}/>
+    <Lb>密碼 *</Lb>
+    <Inp value={d.pw} onChange={e=>setD({...d,pw:e.target.value})}/>
+    <Btn onClick={save} style={{width:"100%",marginTop:10}}>儲存</Btn>
+  </Modal>;
+}
+
+// ═══════════════════════════════════════════
+// Admin App：社區管理者主介面（共用給助理）
+// ═══════════════════════════════════════════
+function AdminApp({user,logout,toast,assistMode}){
+  const cid=user.cid;
+  const [community,setCommunity]=useState(null);
+  const [settings,setSettings]=useState(DEFAULT_SETTINGS);
+  const [units,setUnits]=useState([]);
+  const [positions,setPositions]=useState([]); // 委員職務
+  const [drawer,setDrawer]=useState(false);
+  const [page,setPage]=useState('home');
+  const [asm,setAsm]=useState(null);   // 進行中的區權會狀態
+
+  const reload=useCallback(async()=>{
+    const coms=await db.g('communities')||[];
+    const c=coms.find(x=>x.id===cid);
+    setCommunity(c||null);
+    const s=await db.g(K(cid,'settings'));
+    setSettings({...DEFAULT_SETTINGS,communityName:c?.name||DEFAULT_SETTINGS.communityName,...(s||{})});
+    setUnits(await db.g(K(cid,'units'))||c?.units||[]);
+    setPositions(await db.g(K(cid,'positions'))||[]);
+  },[cid]);
+
+  useEffect(()=>{reload()},[reload]);
+
+  // Subscribe to current assembly
+  useEffect(()=>{
+    if(!cid)return;
+    const un=db.sub(K(cid,'asm_live'),v=>setAsm(v));
+    return un;
+  },[cid]);
+
+  if(!community)return <div style={{padding:30,textAlign:"center",color:P.txt2}}>載入中… <Btn onClick={logout} style={{marginTop:14}}>登出</Btn></div>;
+
+  const pgs={
+    home:{n:"首頁",i:"🏡"},
+    profile:{n:"社區概況",i:"🏢"},
+    units:{n:"住戶",i:"👪"},
+    assistants:{n:"助理帳號",i:"🤝"},
+    finance:{n:"財務",i:"💰"},
+    payable:{n:"應繳表",i:"📋"},
+    tmpl:{n:"Excel範本",i:"📑"},
+    journal:{n:"工作日誌",i:"📓"},
+    repair:{n:"修繕紀錄",i:"🔧"},
+    meeting:{n:"會議紀錄",i:"📝"},
+    event:{n:"活動紀錄",i:"🎉"},
+    announce:{n:"公告/跑馬燈",i:"📢"},
+    asm:{n:"區權會",i:"🗳"},
+    settings:{n:"設定",i:"⚙"}
+  };
+
+  // 助理可見範圍
+  const visible=assistMode?['home','profile','units','announce','asm']:Object.keys(pgs);
+
+  const render=()=>{
+    switch(page){
+      case 'home':return <AdminHome cid={cid} user={user} community={community} settings={settings} asm={asm} go={setPage} units={units}/>;
+      case 'profile':return <CommunityProfileModule cid={cid} community={community} units={units} positions={positions} toast={toast} reload={reload}/>;
+      case 'asm':return <AsmModule cid={cid} user={user} community={community} settings={settings} units={units} positions={positions} asm={asm} toast={toast} reload={reload}/>;
+      case 'units':return <UnitsModule cid={cid} community={community} units={units} positions={positions} toast={toast} reload={reload}/>;
+      case 'assistants':return <AssistantsModule cid={cid} user={user} toast={toast}/>;
+      case 'finance':return <FinanceModule cid={cid} toast={toast}/>;
+      case 'payable':return <PayableModule cid={cid} units={units} toast={toast}/>;
+      case 'tmpl':return <TmplModule cid={cid} toast={toast}/>;
+      case 'journal':return <ListModule cid={cid} storeKey="journal" title="工作日誌" icon="📓" toast={toast}/>;
+      case 'repair':return <ListModule cid={cid} storeKey="repair" title="修繕紀錄" icon="🔧" toast={toast}/>;
+      case 'meeting':return <ListModule cid={cid} storeKey="meeting" title="會議紀錄" icon="📝" toast={toast}/>;
+      case 'event':return <ListModule cid={cid} storeKey="event" title="活動紀錄" icon="🎉" toast={toast}/>;
+      case 'announce':return <AnnounceModule cid={cid} settings={settings} toast={toast} reload={reload}/>;
+      case 'settings':return <SettingsModule cid={cid} community={community} settings={settings} toast={toast} reload={reload} units={units}/>;
+      default:return null;
+    }
+  };
+
+  return <>
+    <TopBar settings={settings} asm={asm} community={community} units={units} onMenu={()=>setDrawer(true)} right={
+      <HBtn onClick={logout} style={{fontSize:13,padding:"6px 12px"}}>登出</HBtn>
+    }/>
+    {drawer&&<Drawer onClose={()=>setDrawer(false)} user={user} community={community} assistMode={assistMode} pgs={pgs} visible={visible} current={page} onPick={k=>{setPage(k);setDrawer(false)}}/>}
+    <div style={Z.main}>{render()}</div>
+  </>;
+}
+
+function TopBar({settings,asm,community,units,onMenu,right}){
+  // 第一層：社區名 + 設定之抬頭 / 跑馬燈 / 倒數
+  // 第二層（會議進行中）：總戶數/簽到/出席率/坪數比例
+  const [now,setNow]=useState(nowTs());
+  useEffect(()=>{
+    const t=setInterval(()=>setNow(nowTs()),1000);
+    return()=>clearInterval(t);
+  },[]);
+
+  const meetDate=settings.meetingDate;
+  let countdownStr="";
+  if(meetDate){
+    const diff=new Date(meetDate+"T09:00:00").getTime()-now;
+    if(diff>0){
+      const d=Math.floor(diff/86400000);
+      const h=Math.floor((diff%86400000)/3600000);
+      const m=Math.floor((diff%3600000)/60000);
+      const s=Math.floor((diff%60000)/1000);
+      if(d>0)countdownStr=`區權會倒數 ${d}天${h}時`;
+      else if(h>0)countdownStr=`區權會倒數 ${h}時${m}分`;
+      else countdownStr=`區權會倒數 ${m}分${s}秒`;
+    }
+  }
+
+  const asmStats=useMemo(()=>{
+    if(!asm||asm.phase==='ended'||asm.phase==='idle')return null;
+    const allUnits=units||[];
+    const totalCount=effectiveTotalUnits(community,allUnits);
+    const totalPing=effectiveTotalPing(community,allUnits);
+    const checkIns=asm.checkIns||{};
+    const signed=new Set();
+    Object.entries(checkIns).forEach(([uid,r])=>{
+      if(r.present)signed.add(uid);
+      (r.proxyOf||[]).forEach(pid=>signed.add(pid));
+    });
+    const signedCount=signed.size;
+    const signedPing=Array.from(signed).reduce((s,uid)=>{
+      const u=allUnits.find(x=>x.id===uid);return s+unitPing(u);
+    },0);
+    const countRatio=totalCount?signedCount/totalCount:0;
+    const pingRatio=totalPing?signedPing/totalPing:0;
+    const quorum=asm.settings?.quorumRatio||2/3;
+    const reached=countRatio>=quorum;
+    return {totalCount,signedCount,totalPing,signedPing,countRatio,pingRatio,quorum,reached};
+  },[asm,units,community]);
+
+  return <>
+    <header style={Z.hdr}>
+      <HBtn onClick={onMenu}>☰</HBtn>
+      <div style={{flex:1,textAlign:"center",fontSize:15,fontWeight:800,padding:"0 10px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+        {settings.meetingHeadline||settings.communityName}
+      </div>
+      {right}
+    </header>
+    {settings.marquee&&<div style={Z.mqBar}><div className="mq">{settings.marquee}　・　{countdownStr||'歡迎使用社區管理系統'}</div></div>}
+    {asmStats&&<div style={{background:asmStats.reached?P.grnL:P.redL,color:asmStats.reached?P.grn:P.red,padding:"8px 14px",fontSize:13,fontWeight:700,textAlign:"center",lineHeight:1.5}}>
+      <div>總戶數 {asmStats.totalCount}　簽到 {asmStats.signedCount} 戶（含委託）</div>
+      <div>出席率 {pct(asmStats.countRatio)}　區分權比例 {pct(asmStats.pingRatio)}（含委託）</div>
+      <div style={{fontSize:12,marginTop:2}}>{asmStats.reached?`✓ 已達門檻 ${pct(asmStats.quorum)}`:`尚未達門檻 ${pct(asmStats.quorum)}`}</div>
+    </div>}
+  </>;
+}
+
+function Drawer({onClose,user,community,assistMode,pgs,visible,current,onPick}){
+  return <>
+    <div style={Z.ov} onClick={onClose}/>
+    <div style={Z.dw}>
+      <div style={{...Z.dwH,background:"linear-gradient(135deg,"+P.pri+","+P.priD+")",color:"#FFFEFA"}}>
+        <div style={{fontSize:20,fontWeight:800}}>{community.name}</div>
+        <div style={{fontSize:13,opacity:.85,marginTop:4}}>{user.name} {assistMode?<Tag bg="rgba(255,255,255,.22)" color="#FFF">助理</Tag>:<Tag bg="rgba(255,255,255,.22)" color="#FFF">管理者</Tag>}</div>
+      </div>
+      {visible.map(k=><div key={k} style={{...Z.dwI,background:current===k?P.priXL:"transparent",color:current===k?P.pri:P.txt,fontWeight:current===k?700:500}} onClick={()=>onPick(k)}>
+        <span style={{fontSize:22}}>{pgs[k].i}</span><span>{pgs[k].n}</span>
+      </div>)}
+    </div>
+  </>;
+}
+
+// ═══ 管理者首頁 ═══
+function AdminHome({cid,user,community,settings,asm,go,units}){
+  const tiles=[
+    {k:'profile',n:'社區概況',i:'🏢',c:P.pri},
+    {k:'units',n:'住戶/委員',i:'👪',c:P.pri},
+    {k:'assistants',n:'助理帳號',i:'🤝',c:P.orn},
+    {k:'finance',n:'財務',i:'💰',c:P.orn},
+    {k:'payable',n:'應繳表',i:'📋',c:P.acc},
+    {k:'journal',n:'工作日誌',i:'📓',c:P.pri},
+    {k:'repair',n:'修繕紀錄',i:'🔧',c:P.blu},
+    {k:'meeting',n:'會議紀錄',i:'📝',c:P.acc},
+    {k:'event',n:'活動紀錄',i:'🎉',c:P.grn},
+    {k:'announce',n:'公告',i:'📢',c:P.red},
+    {k:'tmpl',n:'Excel 範本',i:'📑',c:P.blu},
+    {k:'asm',n:'區權大會',i:'🗳',c:P.red},
+    {k:'settings',n:'設定',i:'⚙',c:P.txt2}
+  ];
+  const totalU=effectiveTotalUnits(community,units);
+  const totalP=effectiveTotalPing(community,units);
+  return <>
+    <Card style={{background:"linear-gradient(135deg,"+P.priL+","+P.priXL+")"}}>
+      <div style={{fontSize:22,fontWeight:800,color:P.pri}}>{community.name}</div>
+      <div style={{fontSize:13,color:P.txt2,marginTop:4}}>{user.name} · 您好</div>
+      <div style={{fontSize:12,color:P.txt3,marginTop:6}}>總戶數 {totalU}，總坪數 {n2(totalP)}</div>
+      {asm&&asm.phase&&asm.phase!=='ended'&&<div style={{marginTop:10,padding:10,background:P.card,borderRadius:10,fontSize:13,color:P.red,fontWeight:700}}>
+        ⚠ 區權會進行中（{asm.phase==='checkin'?'報到階段':asm.phase==='meeting'?'議程進行':'投票中'}）
+        <div style={{marginTop:4}}><Btn onClick={()=>go('asm')} bg={P.red} style={{padding:"6px 12px",fontSize:13}}>立即進入</Btn></div>
+      </div>}
+    </Card>
+    <Grid2 cols={3} g={10}>
+      {tiles.map(t=><div key={t.k} style={Z.tile} onClick={()=>go(t.k)}>
+        <div style={{fontSize:32,marginBottom:6,color:t.c}}>{t.i}</div>
+        <div style={{fontSize:13,fontWeight:700,color:P.txt}}>{t.n}</div>
+      </div>)}
+    </Grid2>
+  </>;
+}
+
+// ═══ 社區概況 (含委員編制) ═══
+function CommunityProfileModule({cid,community,units,positions,toast,reload}){
+  const [d,setD]=useState({
+    address:community.address||"",
+    manualTotalUnits:community.manualTotalUnits||"",
+    manualTotalPing:community.manualTotalPing||""
+  });
+  useEffect(()=>{
+    setD({
+      address:community.address||"",
+      manualTotalUnits:community.manualTotalUnits||"",
+      manualTotalPing:community.manualTotalPing||""
+    });
+  },[community]);
+
+  const save=async()=>{
+    const coms=await db.g('communities')||[];
+    const i=coms.findIndex(x=>x.id===cid);
+    if(i>=0){
+      coms[i]={...coms[i],address:d.address,manualTotalUnits:parseInt(d.manualTotalUnits)||0,manualTotalPing:parseFloat(d.manualTotalPing)||0};
+      await db.s('communities',coms);
+    }
+    await reload();toast("已儲存",'ok');
+  };
+
+  const [editPos,setEditPos]=useState(null);
+  const savePos=async(p)=>{
+    let L=[...positions];
+    if(p.id){const i=L.findIndex(x=>x.id===p.id);if(i>=0)L[i]=p}else{p.id=uid();L.push(p)}
+    await db.s(K(cid,'positions'),L);
+    await reload();setEditPos(null);toast("已儲存",'ok');
+  };
+  const delPos=async(id)=>{
+    if(!confirm("刪除此職務？"))return;
+    await db.s(K(cid,'positions'),positions.filter(x=>x.id!==id));
+    await reload();toast("已刪除",'ok');
+  };
+
+  const autoU=units.length;
+  const autoP=totalPingOf(units);
+
+  return <>
+    <CT sub="社區基本資料與委員編制。住戶端可檢視">🏢 社區概況</CT>
+    <Card>
+      <div style={{fontSize:18,fontWeight:800,color:P.pri,marginBottom:10}}>{community.name}</div>
+      <Lb>地址</Lb>
+      <Inp value={d.address} onChange={e=>setD({...d,address:e.target.value})} placeholder="例：台北市大安區..."/>
+      <Grid2>
+        <div>
+          <Lb>總戶數（出席率分母）</Lb>
+          <Inp type="number" value={d.manualTotalUnits} onChange={e=>setD({...d,manualTotalUnits:e.target.value})} placeholder={`留空＝依清單 ${autoU}`}/>
+        </div>
+        <div>
+          <Lb>總坪數（權數分母）</Lb>
+          <Inp type="number" step="0.01" value={d.manualTotalPing} onChange={e=>setD({...d,manualTotalPing:e.target.value})} placeholder={`留空＝依清單 ${n2(autoP)}`}/>
+        </div>
+      </Grid2>
+      <div style={{fontSize:11,color:P.txt3,marginTop:-4,marginBottom:6}}>管理者可手動設定登記在案的正確總戶數與總坪數；留空則以住戶清單實際值計算。</div>
+      <Btn onClick={save} style={{width:"100%",marginTop:6}}>儲存基本資料</Btn>
+    </Card>
+    <Card>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+        <div style={{fontSize:15,fontWeight:800,color:P.pri}}>🎖 委員編制</div>
+        <Btn onClick={()=>setEditPos({name:"",defaultPerms:{}})} style={{padding:"6px 12px",fontSize:13}}>＋ 新增職務</Btn>
+      </div>
+      <div style={{fontSize:12,color:P.txt3,marginBottom:6}}>先於此建立職務，再於「住戶」頁指派給委員。</div>
+      {positions.length===0?<div style={{fontSize:13,color:P.txt3,textAlign:"center",padding:"20px 0"}}>尚無職務</div>:positions.map(p=>{
+        const holder=units.find(u=>u.position===p.name);
+        return <div key={p.id} style={{padding:"10px 0",borderBottom:"1px dashed "+P.bdr,display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:15,fontWeight:700,color:P.pri}}>{p.name}</div>
+            <div style={{fontSize:12,color:holder?P.txt2:P.txt3,marginTop:2}}>{holder?`${holder.unitNo}　${holder.owner||''}`:"（尚未指派）"}</div>
+          </div>
+          <div style={{display:"flex",gap:4}}>
+            <Btn onClick={()=>setEditPos(p)} bg={P.bluL} color={P.blu} style={{padding:"4px 10px",fontSize:12}}>編輯</Btn>
+            <Btn onClick={()=>delPos(p.id)} bg={P.redL} color={P.red} style={{padding:"4px 10px",fontSize:12}}>刪除</Btn>
+          </div>
+        </div>;
+      })}
+    </Card>
+    {editPos&&<PositionEditor p={editPos} onSave={savePos} onClose={()=>setEditPos(null)}/>}
+  </>;
+}
+
+// ═══ 設定 ═══
+function SettingsModule({cid,community,settings,toast,reload,units}){
+  const [s,setS]=useState(settings);
+  useEffect(()=>{setS(settings)},[settings]);
+  const save=async()=>{
+    await db.s(K(cid,'settings'),s);
+    const coms=await db.g('communities')||[];
+    const i=coms.findIndex(x=>x.id===cid);
+    if(i>=0){coms[i].name=s.communityName;await db.s('communities',coms)}
+    await reload();toast("已儲存",'ok');
+  };
+  const totalU=effectiveTotalUnits(community,units);
+  const maxProxyCap=Math.max(1,Math.floor(totalU/5));
+  return <>
+    <CT sub="系統顯示、區權會門檻、委託上限">系統設定</CT>
+    <Card>
+      <Lb>社區名稱</Lb>
+      <Inp value={s.communityName} onChange={e=>setS({...s,communityName:e.target.value})}/>
+      <Lb>頂部抬頭（留空則顯示社區名稱）</Lb>
+      <Inp value={s.meetingHeadline} onChange={e=>setS({...s,meetingHeadline:e.target.value})} placeholder="例：114年度第一次區分所有權人會議"/>
+      <Lb>跑馬燈</Lb>
+      <Inp value={s.marquee} onChange={e=>setS({...s,marquee:e.target.value})} placeholder="例：本月管理費繳納截止日為 4/30"/>
+    </Card>
+    <Card>
+      <CT sub="報到/開會時間（顯示於區權會頁與首頁倒數）">區權會時間</CT>
+      <Grid2>
+        <div><Lb>會議日期</Lb><Inp type="date" value={s.meetingDate} onChange={e=>setS({...s,meetingDate:e.target.value})}/></div>
+        <div><Lb>&nbsp;</Lb><div style={{fontSize:12,color:P.txt3,paddingTop:10}}>用於首頁倒數</div></div>
+      </Grid2>
+      <Grid2>
+        <div><Lb>報到時間</Lb><Inp type="time" value={s.checkinTime} onChange={e=>setS({...s,checkinTime:e.target.value})}/></div>
+        <div><Lb>開會時間</Lb><Inp type="time" value={s.meetingTime} onChange={e=>setS({...s,meetingTime:e.target.value})}/></div>
+      </Grid2>
+    </Card>
+    <Card>
+      <CT sub="出席門檻與決議比例">區權會門檻</CT>
+      <Lb>開會／出席門檻（分子/分母）</Lb>
+      <FracInput value={s.quorumRatio} onChange={v=>setS({...s,quorumRatio:v})}/>
+      <div style={{fontSize:12,color:P.txt3,marginTop:-4,marginBottom:8}}>常見：1/2、2/3</div>
+      <Lb>普通決議：出席權數同意比 ≥</Lb>
+      <FracInput value={s.resolutionNormal} onChange={v=>setS({...s,resolutionNormal:v})}/>
+      <div style={{fontSize:12,color:P.txt3,marginTop:-4,marginBottom:8}}>常見：1/2</div>
+      <Lb>重大決議：出席權數同意比 ≥</Lb>
+      <FracInput value={s.resolutionMajor} onChange={v=>setS({...s,resolutionMajor:v})}/>
+      <div style={{fontSize:12,color:P.txt3,marginTop:-4,marginBottom:8}}>常見：3/4</div>
+      <Lb>重大決議：同時要求「同意權數 ÷ 總區權」≥</Lb>
+      <FracInput value={s.majorRatioOfAll} onChange={v=>setS({...s,majorRatioOfAll:v})}/>
+      <div style={{fontSize:12,color:P.txt3,marginTop:-4,marginBottom:8}}>常見：1/2。若不需要此條件，請將此值設為 0</div>
+      <Lb>每題投票倒數預設秒數</Lb>
+      <Inp type="number" value={s.voteCountdownSec} onChange={e=>setS({...s,voteCountdownSec:parseInt(e.target.value)||0})}/>
+    </Card>
+    <Card>
+      <CT sub={`目前總戶數 ${totalU}，上限依法不得超過 1/5 ＝ ${maxProxyCap} 戶`}>一戶最多可被委託</CT>
+      <Sel value={s.maxProxyPerUnit||1} onChange={e=>setS({...s,maxProxyPerUnit:parseInt(e.target.value)||1})}>
+        {Array.from({length:maxProxyCap},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} 戶</option>)}
+      </Sel>
+      <div style={{fontSize:12,color:P.txt3}}>公寓大廈管理條例要求受託戶數不得超過全體 1/5。</div>
+    </Card>
+    <Btn onClick={save} style={{width:"100%",marginTop:10}}>儲存設定</Btn>
+  </>;
+}
+
+function FracInput({value,onChange}){
+  // 以分子/分母表達比例；value 為小數
+  const [num,setNum]=useState(2);
+  const [den,setDen]=useState(3);
+  useEffect(()=>{
+    // 常見分數還原
+    const r=value;
+    if(Math.abs(r-2/3)<.001){setNum(2);setDen(3)}
+    else if(Math.abs(r-3/4)<.001){setNum(3);setDen(4)}
+    else if(Math.abs(r-1/2)<.001){setNum(1);setDen(2)}
+    else if(Math.abs(r-1/3)<.001){setNum(1);setDen(3)}
+    else if(Math.abs(r-4/5)<.001){setNum(4);setDen(5)}
+    else {setNum(Math.round(r*100));setDen(100)}
+  },[]);
+  const set=(n,d)=>{
+    setNum(n);setDen(d);
+    if(d>0)onChange(n/d);
+  };
+  return <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:8}}>
+    <input type="number" min="0" value={num} onChange={e=>set(parseInt(e.target.value)||0,den)} style={{...Z.inp,width:80,marginBottom:0}}/>
+    <span style={{fontSize:18,fontWeight:700,color:P.txt2}}>/</span>
+    <input type="number" min="1" value={den} onChange={e=>set(num,parseInt(e.target.value)||1)} style={{...Z.inp,width:80,marginBottom:0}}/>
+    <span style={{fontSize:13,color:P.txt3,marginLeft:6}}>＝ {pct(num/(den||1))}</span>
+  </div>;
+}
+
+// ═══ 住戶/坪數/權限管理 ═══
+function UnitsModule({cid,community,units,positions,toast,reload}){
+  const [edit,setEdit]=useState(null);
+  const [q,setQ]=useState("");
+  const save=async(list)=>{
+    await db.s(K(cid,'units'),list);
+    // 同步社區主檔
+    const coms=await db.g('communities')||[];
+    const i=coms.findIndex(x=>x.id===cid);
+    if(i>=0){coms[i].units=list;await db.s('communities',coms)}
+    await reload();
+  };
+  const saveOne=async(u)=>{
+    let list=[...units];
+    if(u.id){const i=list.findIndex(x=>x.id===u.id);if(i>=0)list[i]=u;else list.push(u)}
+    else{u.id=uid();list.push(u)}
+    await save(list);setEdit(null);toast("已儲存",'ok');
+  };
+  const delOne=async(id)=>{
+    if(!confirm("刪除此住戶？"))return;
+    await save(units.filter(x=>x.id!==id));toast("已刪除",'ok');
+  };
+  const resetPw=async(id)=>{
+    const pw=prompt("請輸入新密碼","1234");
+    if(!pw)return;
+    const list=units.map(x=>x.id===id?{...x,pw}:x);
+    await save(list);toast("密碼已重設",'ok');
+  };
+
+  const filtered=units.filter(u=>{
+    const s=(u.unitNo+' '+(u.owner||'')).toLowerCase();
+    return !q||s.includes(q.toLowerCase());
+  });
+  const totalP=totalPingOf(units);
+
+  return <>
+    <CT sub={`共 ${units.length} 戶，總坪數 ${n2(totalP)} 坪`}>住戶 / 委員</CT>
+    <Card>
+      <Inp placeholder="🔍 搜尋戶號/屋主" value={q} onChange={e=>setQ(e.target.value)}/>
+      <Btn onClick={()=>setEdit({unitNo:"",owner:"",ping:0,position:"",perms:{},pw:"1234"})} style={{width:"100%"}}>＋ 新增住戶</Btn>
+    </Card>
+    {filtered.length===0?<Empty icon="👪">尚無住戶</Empty>:filtered.map(u=><Card key={u.id}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:16,fontWeight:800,color:P.pri}}>{u.unitNo} {u.position&&<Tag bg={P.accL} color={P.acc}>{u.position}</Tag>}</div>
+          <div style={{fontSize:13,color:P.txt2,marginTop:2}}>{u.owner||"（未填）"}</div>
+          <div style={{fontSize:12,color:P.txt3,marginTop:4}}>坪數 {n2(u.ping)} 坪　|　區分權 {pct((parseFloat(u.ping)||0)/(totalP||1))}</div>
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:4}}>
+          <Btn onClick={()=>setEdit(u)} bg={P.bluL} color={P.blu} style={{padding:"5px 10px",fontSize:12}}>編輯</Btn>
+          <Btn onClick={()=>resetPw(u.id)} bg={P.ornL} color={P.orn} style={{padding:"5px 10px",fontSize:12}}>重設密碼</Btn>
+          <Btn onClick={()=>delOne(u.id)} bg={P.redL} color={P.red} style={{padding:"5px 10px",fontSize:12}}>刪除</Btn>
+        </div>
+      </div>
+    </Card>)}
+    {edit&&<UnitEditor unit={edit} positions={positions} onSave={saveOne} onClose={()=>setEdit(null)}/>}
+  </>;
+}
+
+function UnitEditor({unit,positions,onSave,onClose}){
+  const [d,setD]=useState({...unit,perms:unit.perms||{}});
+  const mods=DEFAULT_MODULES;
+  const save=()=>{
+    if(!d.unitNo)return alert("戶號必填");
+    onSave({...d,ping:parseFloat(d.ping)||0});
+  };
+  // 套用職務預設權限
+  const applyPosition=(name)=>{
+    const p=positions.find(x=>x.name===name);
+    if(p)setD(prev=>({...prev,position:name,perms:{...(p.defaultPerms||{})}}));
+    else setD(prev=>({...prev,position:name}));
+  };
+  return <Modal open onClose={onClose} title={unit.id?"編輯住戶":"新增住戶"} wide>
+    <Grid2>
+      <div><Lb>戶號 *</Lb><Inp value={d.unitNo} onChange={e=>setD({...d,unitNo:e.target.value})} placeholder="A-301"/></div>
+      <div><Lb>坪數</Lb><Inp type="number" step="0.01" value={d.ping} onChange={e=>setD({...d,ping:e.target.value})}/></div>
+    </Grid2>
+    <Lb>屋主</Lb>
+    <Inp value={d.owner} onChange={e=>setD({...d,owner:e.target.value})}/>
+    <Lb>住戶登入密碼</Lb>
+    <Inp value={d.pw||''} onChange={e=>setD({...d,pw:e.target.value})} placeholder="預設 1234"/>
+
+    <Lb>委員職務</Lb>
+    {positions.length===0?<div style={{fontSize:12,color:P.red,padding:"6px 10px",background:P.redL,borderRadius:8,marginBottom:8}}>
+      尚未建立任何委員職務。請先至「社區概況」建立職務後再回此頁指派。
+    </div>:<Sel value={d.position||""} onChange={e=>applyPosition(e.target.value)}>
+      <option value="">（非委員）</option>
+      {positions.map(p=><option key={p.id} value={p.name}>{p.name}</option>)}
+    </Sel>}
+
+    <div style={{marginTop:8,padding:10,background:P.priXL,borderRadius:10}}>
+      <div style={{fontSize:13,fontWeight:700,color:P.pri,marginBottom:6}}>可檢視模組（勾選＝可看）</div>
+      {mods.map(m=><label key={m.k} style={{display:"inline-flex",alignItems:"center",gap:6,marginRight:14,marginBottom:6,fontSize:13}}>
+        <input type="checkbox" checked={!!d.perms[m.k]} onChange={e=>setD({...d,perms:{...d.perms,[m.k]:e.target.checked}})}/>
+        {m.n}
+      </label>)}
+      <div style={{fontSize:11,color:P.txt3,marginTop:4}}>非委員住戶預設僅可看到「公告」；可依戶別自由勾選。</div>
+    </div>
+
+    <Btn onClick={save} style={{width:"100%",marginTop:14}}>儲存</Btn>
+  </Modal>;
+}
+
+// ═══ 委員職務管理 ═══
+function PositionsModule({cid,positions,toast,reload}){
+  const [edit,setEdit]=useState(null);
+  const save=async(list)=>{await db.s(K(cid,'positions'),list);await reload()};
+  const saveOne=async(p)=>{
+    let list=[...positions];
+    if(p.id){const i=list.findIndex(x=>x.id===p.id);if(i>=0)list[i]=p}else{p.id=uid();list.push(p)}
+    await save(list);setEdit(null);toast("已儲存",'ok');
+  };
+  const delOne=async(id)=>{
+    if(!confirm("刪除此職務？（不會影響現有住戶標記，但職務預設權限將不存在）"))return;
+    await save(positions.filter(x=>x.id!==id));toast("已刪除",'ok');
+  };
+  return <>
+    <CT sub="管理者自由建立職務（主委、財委、監委…）與預設權限">委員職務</CT>
+    <Card>
+      <Btn onClick={()=>setEdit({name:"",defaultPerms:{}})} style={{width:"100%"}}>＋ 新增職務</Btn>
+    </Card>
+    {positions.length===0?<Empty icon="🎖">尚無職務，請依社區需求自行建立（例：主任委員、副主委、財務委員…）</Empty>:positions.map(p=><Card key={p.id}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+        <div style={{flex:1}}>
+          <div style={{fontSize:16,fontWeight:800,color:P.pri}}>{p.name}</div>
+          <div style={{fontSize:12,color:P.txt2,marginTop:4}}>預設可見：{DEFAULT_MODULES.filter(m=>p.defaultPerms?.[m.k]).map(m=>m.n).join("、")||"—"}</div>
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:4}}>
+          <Btn onClick={()=>setEdit(p)} bg={P.bluL} color={P.blu} style={{padding:"5px 10px",fontSize:12}}>編輯</Btn>
+          <Btn onClick={()=>delOne(p.id)} bg={P.redL} color={P.red} style={{padding:"5px 10px",fontSize:12}}>刪除</Btn>
+        </div>
+      </div>
+    </Card>)}
+    {edit&&<PositionEditor p={edit} onSave={saveOne} onClose={()=>setEdit(null)}/>}
+  </>;
+}
+
+function PositionEditor({p,onSave,onClose}){
+  const [d,setD]=useState({...p,defaultPerms:p.defaultPerms||{}});
+  const save=()=>{if(!d.name.trim())return alert("請輸入職務名稱");onSave(d)};
+  return <Modal open onClose={onClose} title={p.id?"編輯職務":"新增職務"}>
+    <Lb>職務名稱 *</Lb>
+    <Inp value={d.name} onChange={e=>setD({...d,name:e.target.value})} placeholder="例：主任委員"/>
+    <div style={{marginTop:8,padding:10,background:P.priXL,borderRadius:10}}>
+      <div style={{fontSize:13,fontWeight:700,color:P.pri,marginBottom:6}}>此職務預設可見模組</div>
+      {DEFAULT_MODULES.map(m=><label key={m.k} style={{display:"inline-flex",alignItems:"center",gap:6,marginRight:14,marginBottom:6,fontSize:13}}>
+        <input type="checkbox" checked={!!d.defaultPerms[m.k]} onChange={e=>setD({...d,defaultPerms:{...d.defaultPerms,[m.k]:e.target.checked}})}/>
+        {m.n}
+      </label>)}
+      <div style={{fontSize:11,color:P.txt3,marginTop:4}}>住戶指派此職務時，會自動帶入這些權限；之後可針對該戶單獨微調。</div>
+    </div>
+    <Btn onClick={save} style={{width:"100%",marginTop:14}}>儲存</Btn>
+  </Modal>;
+}
+
+// ═══ 財務 ═══
+function FinanceModule({cid,toast}){
+  const [tab,setTab]=useState('inc');
+  const [inc,setInc]=useState([]);
+  const [exp,setExp]=useState([]);
+  const [edit,setEdit]=useState(null);
+  const [templates,setTemplates]=useState({});
+
+  const reload=useCallback(async()=>{
+    setInc(await db.g(K(cid,'fin_inc'))||[]);
+    setExp(await db.g(K(cid,'fin_exp'))||[]);
+    setTemplates(await db.g(K(cid,'tmpl_mappings'))||{});
+  },[cid]);
+  useEffect(()=>{reload()},[reload]);
+
+  const list=tab==='inc'?inc:exp;
+  const saveList=async(L)=>{await db.s(K(cid,tab==='inc'?'fin_inc':'fin_exp'),L);tab==='inc'?setInc(L):setExp(L)};
+  const saveOne=async(r)=>{
+    let L=[...list];
+    if(r.id){const i=L.findIndex(x=>x.id===r.id);if(i>=0)L[i]=r}else{r.id=uid();L.push(r)}
+    L.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    await saveList(L);setEdit(null);toast("已儲存",'ok');
+  };
+  const del=async(id)=>{if(!confirm("確定刪除？"))return;await saveList(list.filter(x=>x.id!==id));toast("已刪除",'ok')};
+
+  const totalInc=inc.reduce((s,x)=>s+(parseInt(x.amount)||0),0);
+  const totalExp=exp.reduce((s,x)=>s+(parseInt(x.amount)||0),0);
+
+  const exportWithTemplate=async(type)=>{
+    const tmplMap=templates[type==='inc'?'inc':'exp'];
+    if(!tmplMap||!tmplMap.fileB64){
+      toast("尚未上傳範本，請至「Excel 範本」頁上傳",'err');return;
+    }
+    try{
+      const buf=Uint8Array.from(atob(tmplMap.fileB64),c=>c.charCodeAt(0));
+      const wb=XLSX.read(buf,{type:'array'});
+      const rows=type==='inc'?inc:exp;
+      const sheetName=tmplMap.sheetName||wb.SheetNames[0];
+      const ws=wb.Sheets[sheetName];
+      const startRow=tmplMap.startRow||2;
+      (rows||[]).forEach((r,i)=>{
+        (tmplMap.columns||[]).forEach(col=>{
+          const addr=XLSX.utils.encode_cell({c:col.col,r:startRow-1+i});
+          ws[addr]={t:col.field==='amount'?'n':'s',v:r[col.field]||""};
+        });
+      });
+      ws['!ref']=XLSX.utils.encode_range({s:{c:0,r:0},e:{c:20,r:startRow+rows.length}});
+      const wbOut=XLSX.write(wb,{type:'array',bookType:'xlsx'});
+      const blob=new Blob([wbOut],{type:'application/octet-stream'});
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download=(type==='inc'?'收入表_':'支出表_')+td()+'.xlsx';
+      a.click();
+      toast("匯出完成",'ok');
+    }catch(e){console.error(e);toast("匯出失敗："+e.message,'err')}
+  };
+
+  return <>
+    <CT sub={`收入 ${moneyFmt(totalInc)} 元　支出 ${moneyFmt(totalExp)} 元　結餘 ${moneyFmt(totalInc-totalExp)} 元`}>財務</CT>
+    <div style={{display:"flex",background:P.bgW,padding:4,borderRadius:12,marginBottom:10}}>
+      <button onClick={()=>setTab('inc')} style={{...Z.tabBtn,...(tab==='inc'?Z.tabAct:{})}}>收入</button>
+      <button onClick={()=>setTab('exp')} style={{...Z.tabBtn,...(tab==='exp'?Z.tabAct:{})}}>支出</button>
+    </div>
+    <Card>
+      <Grid2>
+        <Btn onClick={()=>setEdit({date:td(),item:"",amount:"",payer:"",memo:""})}>＋ 新增</Btn>
+        <Btn onClick={()=>exportWithTemplate(tab)} bg={P.grn}>📤 套入範本匯出</Btn>
+      </Grid2>
+    </Card>
+    {list.length===0?<Empty icon="💰">尚無紀錄</Empty>:list.map(r=><Card key={r.id}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+        <div style={{flex:1}}>
+          <div style={{fontSize:15,fontWeight:700,color:P.pri}}>{r.item}</div>
+          <div style={{fontSize:12,color:P.txt2,marginTop:2}}>{fmt(r.date)}　{r.payer||""}</div>
+          {r.memo&&<div style={{fontSize:12,color:P.txt3,marginTop:4}}>{r.memo}</div>}
+        </div>
+        <div style={{textAlign:"right"}}>
+          <div style={{fontSize:17,fontWeight:800,color:tab==='inc'?P.grn:P.red}}>{tab==='inc'?'+':'-'}{moneyFmt(r.amount)}</div>
+          <div style={{display:"flex",gap:4,marginTop:6,justifyContent:"flex-end"}}>
+            <Btn onClick={()=>setEdit(r)} bg={P.bluL} color={P.blu} style={{padding:"4px 8px",fontSize:11}}>編輯</Btn>
+            <Btn onClick={()=>del(r.id)} bg={P.redL} color={P.red} style={{padding:"4px 8px",fontSize:11}}>刪除</Btn>
+          </div>
+        </div>
+      </div>
+    </Card>)}
+    {edit&&<FinEditor r={edit} isInc={tab==='inc'} onSave={saveOne} onClose={()=>setEdit(null)}/>}
+  </>;
+}
+
+function FinEditor({r,isInc,onSave,onClose}){
+  const [d,setD]=useState({...r});
+  return <Modal open onClose={onClose} title={(r.id?"編輯":"新增")+(isInc?"收入":"支出")}>
+    <Lb>日期</Lb><Inp type="date" value={d.date} onChange={e=>setD({...d,date:e.target.value})}/>
+    <Lb>項目 *</Lb><Inp value={d.item} onChange={e=>setD({...d,item:e.target.value})}/>
+    <Lb>金額 *</Lb><Inp type="number" value={d.amount} onChange={e=>setD({...d,amount:e.target.value})}/>
+    <Lb>{isInc?"繳款人／來源":"支付對象"}</Lb><Inp value={d.payer} onChange={e=>setD({...d,payer:e.target.value})}/>
+    <Lb>備註</Lb><Txa value={d.memo} onChange={e=>setD({...d,memo:e.target.value})}/>
+    <Btn onClick={()=>{if(!d.item||!d.amount)return alert("項目與金額必填");onSave(d)}} style={{width:"100%"}}>儲存</Btn>
+  </Modal>;
+}
+
+// ═══ 應繳表 ═══
+function PayableModule({cid,units,toast}){
+  const [rounds,setRounds]=useState([]);
+  const [active,setActive]=useState(null);
+  const [edit,setEdit]=useState(null);
+
+  const reload=useCallback(async()=>{
+    const list=await db.g(K(cid,'payable'))||[];
+    setRounds(list);
+    if(!active&&list[0])setActive(list[0].id);
+  },[cid,active]);
+  useEffect(()=>{reload()},[reload]);
+
+  const save=async(L)=>{await db.s(K(cid,'payable'),L);setRounds(L)};
+  const saveRound=async(r)=>{
+    let L=[...rounds];
+    if(r.id){const i=L.findIndex(x=>x.id===r.id);if(i>=0)L[i]=r}else{r.id=uid();L.push(r);setActive(r.id)}
+    await save(L);setEdit(null);toast("已儲存",'ok');
+  };
+  const delRound=async(id)=>{if(!confirm("確定刪除？"))return;const L=rounds.filter(x=>x.id!==id);await save(L);if(active===id)setActive(L[0]?.id||null);toast("已刪除",'ok')};
+  const togglePaid=async(rid,unitId)=>{
+    const L=[...rounds];const i=L.findIndex(x=>x.id===rid);if(i<0)return;
+    const paid={...(L[i].paid||{})};paid[unitId]=!paid[unitId];
+    L[i]={...L[i],paid};await save(L);
+  };
+
+  const round=rounds.find(r=>r.id===active);
+  const paidCount=round?Object.values(round.paid||{}).filter(x=>x).length:0;
+  const rate=round&&units.length?paidCount/units.length:0;
+
+  return <>
+    <CT sub="管理者建立應繳期別，手動勾選已繳者">應繳表</CT>
+    <Card>
+      <Btn onClick={()=>setEdit({title:"",due:td(),amountDefault:"",perUnit:{},paid:{}})} style={{width:"100%",marginBottom:6}}>＋ 新增期別</Btn>
+      {rounds.length>0&&<Sel value={active||""} onChange={e=>setActive(e.target.value)}>
+        {rounds.map(r=><option key={r.id} value={r.id}>{r.title}（{fmt(r.due)}）</option>)}
+      </Sel>}
+    </Card>
+    {!round?<Empty icon="📋">尚無應繳期別</Empty>:<>
+      <Card>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+          <div>
+            <div style={{fontSize:16,fontWeight:800,color:P.pri}}>{round.title}</div>
+            <div style={{fontSize:13,color:P.txt2}}>繳款期限：{fmt(round.due)}</div>
+            <div style={{fontSize:13,color:P.txt2}}>預設金額：{moneyFmt(round.amountDefault)} 元</div>
+            <div style={{fontSize:13,color:P.pri,fontWeight:700,marginTop:4}}>已繳 {paidCount} / {units.length}（{pct(rate)}）</div>
+          </div>
+          <div style={{display:"flex",flexDirection:"column",gap:4}}>
+            <Btn onClick={()=>setEdit(round)} bg={P.bluL} color={P.blu} style={{padding:"5px 10px",fontSize:12}}>編輯</Btn>
+            <Btn onClick={()=>delRound(round.id)} bg={P.redL} color={P.red} style={{padding:"5px 10px",fontSize:12}}>刪除</Btn>
+          </div>
+        </div>
+      </Card>
+      <Card>
+        <table style={{width:"100%",borderCollapse:"collapse",fontFamily:FT}}>
+          <thead><tr>
+            <th style={{...Z.th,textAlign:"left"}}>戶號</th>
+            <th style={Z.th}>應繳</th>
+            <th style={{...Z.th,textAlign:"center"}}>已繳</th>
+          </tr></thead>
+          <tbody>
+            {units.map(u=>{
+              const amt=round.perUnit?.[u.id]??round.amountDefault;
+              const paid=!!round.paid?.[u.id];
+              return <tr key={u.id} style={{background:paid?P.grnL:"transparent"}}>
+                <td style={{...Z.td,textAlign:"left"}}>{u.unitNo}</td>
+                <td style={Z.td}>{moneyFmt(amt)}</td>
+                <td style={{...Z.td,textAlign:"center"}}>
+                  <input type="checkbox" checked={paid} onChange={()=>togglePaid(round.id,u.id)} style={{width:18,height:18}}/>
+                </td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </Card>
+    </>}
+    {edit&&<PayableEditor r={edit} units={units} onSave={saveRound} onClose={()=>setEdit(null)}/>}
+  </>;
+}
+
+function PayableEditor({r,units,onSave,onClose}){
+  const [d,setD]=useState({...r,perUnit:r.perUnit||{},paid:r.paid||{}});
+  const [mode,setMode]=useState('default');
+  return <Modal open onClose={onClose} title={r.id?"編輯期別":"新增期別"} wide>
+    <Lb>名稱 *</Lb><Inp value={d.title} onChange={e=>setD({...d,title:e.target.value})} placeholder="例：114年 4月管理費"/>
+    <Lb>繳款期限</Lb><Inp type="date" value={d.due} onChange={e=>setD({...d,due:e.target.value})}/>
+    <Lb>預設金額（元）</Lb><Inp type="number" value={d.amountDefault} onChange={e=>setD({...d,amountDefault:e.target.value})}/>
+    <div style={{display:"flex",background:P.bgW,padding:4,borderRadius:12,marginTop:10}}>
+      <button onClick={()=>setMode('default')} style={{...Z.tabBtn,...(mode==='default'?Z.tabAct:{})}}>所有戶用預設金額</button>
+      <button onClick={()=>setMode('custom')} style={{...Z.tabBtn,...(mode==='custom'?Z.tabAct:{})}}>逐戶自訂</button>
+    </div>
+    {mode==='custom'&&<div style={{maxHeight:260,overflowY:"auto",marginTop:6}}>
+      {units.map(u=><div key={u.id} style={{display:"flex",alignItems:"center",gap:6,padding:"4px 0",fontSize:13}}>
+        <span style={{width:80}}>{u.unitNo}</span>
+        <input type="number" value={d.perUnit[u.id]??""} onChange={e=>setD({...d,perUnit:{...d.perUnit,[u.id]:e.target.value}})} placeholder={String(d.amountDefault)} style={{...Z.inp,marginBottom:0,flex:1}}/>
+      </div>)}
+    </div>}
+    <Btn onClick={()=>{if(!d.title)return alert("請輸入名稱");onSave(d)}} style={{width:"100%",marginTop:10}}>儲存</Btn>
+  </Modal>;
+}
+
+// ═══ Excel 範本 ═══
+function TmplModule({cid,toast}){
+  const [mappings,setMappings]=useState({});
+  const [typ,setTyp]=useState('inc');
+  useEffect(()=>{(async()=>setMappings(await db.g(K(cid,'tmpl_mappings'))||{}))()},[cid]);
+
+  const save=async(M)=>{await db.s(K(cid,'tmpl_mappings'),M);setMappings(M)};
+  const upload=async(file)=>{
+    const buf=await file.arrayBuffer();
+    const b64=btoa(String.fromCharCode(...new Uint8Array(buf)));
+    const wb=XLSX.read(buf,{type:'array'});
+    const sheets=wb.SheetNames;
+    const M={...mappings};
+    M[typ]={fileB64:b64,fileName:file.name,sheetName:sheets[0],sheetNames:sheets,startRow:2,columns:M[typ]?.columns||[{col:0,field:'date',label:'日期'},{col:1,field:'item',label:'項目'},{col:2,field:'amount',label:'金額'},{col:3,field:'payer',label:typ==='inc'?'繳款人':'支付對象'},{col:4,field:'memo',label:'備註'}]};
+    await save(M);toast("範本已儲存",'ok');
+  };
+  const cur=mappings[typ];
+  const fields=typ==='inc'?['date','item','amount','payer','memo']:['date','item','amount','payer','memo'];
+  const labels={date:'日期',item:'項目',amount:'金額',payer:typ==='inc'?'繳款人':'支付對象',memo:'備註'};
+
+  const updateCol=(i,key,val)=>{
+    const cols=[...(cur.columns||[])];
+    cols[i]={...cols[i],[key]:val};
+    save({...mappings,[typ]:{...cur,columns:cols}});
+  };
+  const addCol=()=>{
+    const cols=[...(cur.columns||[]),{col:0,field:fields[0],label:labels[fields[0]]}];
+    save({...mappings,[typ]:{...cur,columns:cols}});
+  };
+  const delCol=i=>{
+    const cols=(cur.columns||[]).filter((_,j)=>j!==i);
+    save({...mappings,[typ]:{...cur,columns:cols}});
+  };
+
+  return <>
+    <CT sub="上傳您社區現有之 Excel 表格，設定欄位對映後，管理者輸入財務資料可匯出套入此範本">Excel 範本</CT>
+    <div style={{display:"flex",background:P.bgW,padding:4,borderRadius:12,marginBottom:10}}>
+      <button onClick={()=>setTyp('inc')} style={{...Z.tabBtn,...(typ==='inc'?Z.tabAct:{})}}>收入表範本</button>
+      <button onClick={()=>setTyp('exp')} style={{...Z.tabBtn,...(typ==='exp'?Z.tabAct:{})}}>支出表範本</button>
+    </div>
+    <Card>
+      {cur?<>
+        <div style={{fontSize:13,fontWeight:700,color:P.pri}}>📄 {cur.fileName}</div>
+        <div style={{fontSize:12,color:P.txt2,marginTop:2}}>工作表：{cur.sheetName}</div>
+      </>:<div style={{fontSize:13,color:P.txt3}}>尚未上傳範本</div>}
+      <input type="file" accept=".xlsx,.xls" onChange={e=>e.target.files[0]&&upload(e.target.files[0])} style={{display:"block",marginTop:10,fontSize:12}}/>
+    </Card>
+    {cur&&<Card>
+      <CT sub="資料從第幾列開始填入；每個欄位對映 Excel 哪一欄（A=0、B=1…）">欄位對映</CT>
+      <Grid2>
+        <div><Lb>工作表</Lb><Sel value={cur.sheetName} onChange={e=>save({...mappings,[typ]:{...cur,sheetName:e.target.value}})}>
+          {(cur.sheetNames||[cur.sheetName]).map(s=><option key={s} value={s}>{s}</option>)}
+        </Sel></div>
+        <div><Lb>資料起始列（第X列，以1起算）</Lb><Inp type="number" min="1" value={cur.startRow} onChange={e=>save({...mappings,[typ]:{...cur,startRow:parseInt(e.target.value)||2}})}/></div>
+      </Grid2>
+      <Divider/>
+      {(cur.columns||[]).map((col,i)=><div key={i} style={{display:"flex",gap:6,alignItems:"center",marginBottom:6}}>
+        <div style={{flex:1}}>
+          <Sel value={col.field} onChange={e=>updateCol(i,'field',e.target.value)}>
+            {fields.map(f=><option key={f} value={f}>{labels[f]}</option>)}
+          </Sel>
+        </div>
+        <Inp type="number" min="0" value={col.col} onChange={e=>updateCol(i,'col',parseInt(e.target.value)||0)} style={{width:80,marginBottom:0}} placeholder="0=A"/>
+        <Btn onClick={()=>delCol(i)} bg={P.redL} color={P.red} style={{padding:"6px 10px",fontSize:12}}>刪除</Btn>
+      </div>)}
+      <Btn onClick={addCol} bg={P.priL} color={P.pri} style={{width:"100%"}}>＋ 新增欄位</Btn>
+    </Card>}
+  </>;
+}
+
+// ═══ 通用清單模組（日誌/修繕/會議/活動） ═══
+function ListModule({cid,storeKey,title,icon,toast}){
+  const [list,setList]=useState([]);
+  const [edit,setEdit]=useState(null);
+  const reload=useCallback(async()=>{setList(await db.g(K(cid,storeKey))||[])},[cid,storeKey]);
+  useEffect(()=>{reload()},[reload]);
+  const saveList=async(L)=>{await db.s(K(cid,storeKey),L);setList(L)};
+  const saveOne=async(r)=>{
+    let L=[...list];
+    if(r.id){const i=L.findIndex(x=>x.id===r.id);if(i>=0)L[i]=r}else{r.id=uid();L.push(r)}
+    L.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    await saveList(L);setEdit(null);toast("已儲存",'ok');
+  };
+  const del=async(id)=>{if(!confirm("確定刪除？"))return;await saveList(list.filter(x=>x.id!==id));toast("已刪除",'ok')};
+  return <>
+    <CT sub={`共 ${list.length} 筆`}>{icon} {title}</CT>
+    <Btn onClick={()=>setEdit({date:td(),title:"",content:"",photos:[]})} style={{width:"100%",marginBottom:10}}>＋ 新增</Btn>
+    {list.length===0?<Empty icon={icon}>尚無紀錄</Empty>:list.map(r=><Card key={r.id}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+        <div style={{flex:1}}>
+          <div style={{fontSize:15,fontWeight:700,color:P.pri}}>{r.title}</div>
+          <div style={{fontSize:12,color:P.txt3,marginTop:2}}>{fmt(r.date)}</div>
+          <div style={{fontSize:13,color:P.txt,marginTop:6,whiteSpace:"pre-wrap"}}>{r.content}</div>
+          {(r.photos||[]).length>0&&<div style={{marginTop:8,display:"flex",gap:6,flexWrap:"wrap"}}>
+            {(r.photos||[]).map((p,i)=><img key={i} src={p} style={{width:80,height:80,objectFit:"cover",borderRadius:8}}/>)}
+          </div>}
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:4}}>
+          <Btn onClick={()=>setEdit(r)} bg={P.bluL} color={P.blu} style={{padding:"4px 10px",fontSize:12}}>編輯</Btn>
+          <Btn onClick={()=>del(r.id)} bg={P.redL} color={P.red} style={{padding:"4px 10px",fontSize:12}}>刪除</Btn>
+        </div>
+      </div>
+    </Card>)}
+    {edit&&<ListEditor r={edit} onSave={saveOne} onClose={()=>setEdit(null)}/>}
+  </>;
+}
+
+function ListEditor({r,onSave,onClose}){
+  const [d,setD]=useState({...r,photos:r.photos||[]});
+  const addPhoto=(e)=>{
+    const f=e.target.files[0];if(!f)return;
+    const rd=new FileReader();
+    rd.onload=()=>setD(prev=>({...prev,photos:[...prev.photos,rd.result]}));
+    rd.readAsDataURL(f);
+  };
+  return <Modal open onClose={onClose} title={r.id?"編輯":"新增"}>
+    <Lb>日期</Lb><Inp type="date" value={d.date} onChange={e=>setD({...d,date:e.target.value})}/>
+    <Lb>標題 *</Lb><Inp value={d.title} onChange={e=>setD({...d,title:e.target.value})}/>
+    <Lb>內容</Lb><Txa value={d.content} onChange={e=>setD({...d,content:e.target.value})}/>
+    <Lb>照片</Lb>
+    <input type="file" accept="image/*" onChange={addPhoto} style={{fontSize:12}}/>
+    <div style={{marginTop:8,display:"flex",gap:6,flexWrap:"wrap"}}>
+      {d.photos.map((p,i)=><div key={i} style={{position:"relative"}}>
+        <img src={p} style={{width:80,height:80,objectFit:"cover",borderRadius:8}}/>
+        <button onClick={()=>setD({...d,photos:d.photos.filter((_,j)=>j!==i)})} style={{position:"absolute",top:-4,right:-4,width:20,height:20,borderRadius:"50%",border:"none",background:P.red,color:"#FFF",cursor:"pointer",fontSize:12}}>×</button>
+      </div>)}
+    </div>
+    <Btn onClick={()=>{if(!d.title)return alert("請輸入標題");onSave(d)}} style={{width:"100%",marginTop:10}}>儲存</Btn>
+  </Modal>;
+}
+
+// ═══ 公告 / 跑馬燈 ═══
+function AnnounceModule({cid,settings,toast,reload}){
+  const [list,setList]=useState([]);
+  const [edit,setEdit]=useState(null);
+  const [mq,setMq]=useState(settings.marquee||"");
+  const reloadL=useCallback(async()=>setList(await db.g(K(cid,'announce'))||[]),[cid]);
+  useEffect(()=>{reloadL()},[reloadL]);
+  useEffect(()=>{setMq(settings.marquee||"")},[settings.marquee]);
+  const saveList=async(L)=>{await db.s(K(cid,'announce'),L);setList(L)};
+  const saveOne=async(r)=>{
+    let L=[...list];
+    if(r.id){const i=L.findIndex(x=>x.id===r.id);if(i>=0)L[i]=r}else{r.id=uid();L.push(r)}
+    L.sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    await saveList(L);setEdit(null);toast("已儲存",'ok');
+  };
+  const del=async(id)=>{if(!confirm("刪除？"))return;await saveList(list.filter(x=>x.id!==id));toast("已刪除",'ok')};
+  const saveMq=async()=>{
+    const s=await db.g(K(cid,'settings'))||{};
+    await db.s(K(cid,'settings'),{...settings,...s,marquee:mq});
+    await reload();toast("跑馬燈已更新",'ok');
+  };
+
+  return <>
+    <CT sub="公告會顯示給所有住戶；跑馬燈顯示於頂部">📢 公告 / 跑馬燈</CT>
+    <Card>
+      <Lb>頂部跑馬燈文字</Lb>
+      <Txa value={mq} onChange={e=>setMq(e.target.value)} placeholder="例：本月管理費繳納截止 4/30"/>
+      <Btn onClick={saveMq} style={{width:"100%"}}>更新跑馬燈</Btn>
+    </Card>
+    <Btn onClick={()=>setEdit({date:td(),title:"",content:""})} style={{width:"100%",marginBottom:10}}>＋ 新增公告</Btn>
+    {list.length===0?<Empty icon="📢">尚無公告</Empty>:list.map(r=><Card key={r.id}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+        <div style={{flex:1}}>
+          <div style={{fontSize:15,fontWeight:700,color:P.pri}}>{r.title}</div>
+          <div style={{fontSize:12,color:P.txt3,marginTop:2}}>{fmt(r.date)}</div>
+          <div style={{fontSize:13,color:P.txt,marginTop:6,whiteSpace:"pre-wrap"}}>{r.content}</div>
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:4}}>
+          <Btn onClick={()=>setEdit(r)} bg={P.bluL} color={P.blu} style={{padding:"4px 10px",fontSize:12}}>編輯</Btn>
+          <Btn onClick={()=>del(r.id)} bg={P.redL} color={P.red} style={{padding:"4px 10px",fontSize:12}}>刪除</Btn>
+        </div>
+      </div>
+    </Card>)}
+    {edit&&<ListEditor r={edit} onSave={saveOne} onClose={()=>setEdit(null)}/>}
+  </>;
+}
+
+// ═══════════════════════════════════════════
+// 區權大會核心模組
+// 三階段：checkin（報到）→ meeting（議程/投票）→ ended
+// 即時狀態存於 K(cid,'asm_live') 讓住戶端/助理即時監看
+// ═══════════════════════════════════════════
+function AsmModule({cid,user,community,settings,units,positions,asm,toast,reload}){
+  const [view,setView]=useState('main'); // main / props / prep
+  const [proposals,setProposals]=useState([]);
+  const [history,setHistory]=useState([]);
+  const [editProp,setEditProp]=useState(null);
+
+  const reloadAll=useCallback(async()=>{
+    setProposals(await db.g(K(cid,'asm_proposals'))||[]);
+    setHistory(await db.g(K(cid,'asm_history'))||[]);
+  },[cid]);
+  useEffect(()=>{reloadAll()},[reloadAll]);
+
+  const saveProposals=async(L)=>{await db.s(K(cid,'asm_proposals'),L);setProposals(L)};
+
+  // 開始區權會：初始化 live state
+  const startMeeting=async()=>{
+    if(!confirm("確定開始本次區權大會？（進入報到階段）"))return;
+    const live={
+      phase:'checkin',
+      startTs:nowTs(),
+      settings:{
+        quorumRatio:settings.quorumRatio,
+        resolutionNormal:settings.resolutionNormal,
+        resolutionMajor:settings.resolutionMajor,
+        majorRatioOfAll:settings.majorRatioOfAll,
+        voteCountdownSec:settings.voteCountdownSec,
+        meetingDate:settings.meetingDate||"",
+        checkinTime:settings.checkinTime||"",
+        meetingTime:settings.meetingTime||"",
+        maxProxyPerUnit:parseInt(settings.maxProxyPerUnit)||1
+      },
+      meetingHeadline:settings.meetingHeadline,
+      communityName:settings.communityName,
+      manualTotalUnits:community?.manualTotalUnits||"",
+      manualTotalPing:community?.manualTotalPing||"",
+      checkIns:{},       // unitId -> {present:bool, proxyOf:[unitIds], proxyBy:unitId}
+      currentVote:null,  // 當前投票 {proposalId, startTs, deadline}
+      results:{}         // proposalId -> {votes:{unitId:'yes'/'no'/'abs'}, ended:bool, weights:{yes,no,abs}, pass:bool}
+    };
+    await db.s(K(cid,'asm_live'),live);toast("區權會已開始",'ok');
+  };
+
+  const endMeeting=async()=>{
+    if(!confirm("確定結束本次區權會？統計結果將存入歷史紀錄"))return;
+    const L=[...history];
+    L.unshift({id:uid(),date:td(),ended:nowTs(),summary:asm,proposals,results:asm?.results||{}});
+    await db.s(K(cid,'asm_history'),L);
+    await db.s(K(cid,'asm_live'),{phase:'ended',endedTs:nowTs()});
+    setHistory(L);toast("區權會已結束並歸檔",'ok');
+  };
+
+  const goMeeting=async()=>{
+    await db.s(K(cid,'asm_live'),{...asm,phase:'meeting'});toast("進入議程階段",'ok');
+  };
+
+  // 報到
+  const doCheckin=async(unitId,present)=>{
+    const live={...asm,checkIns:{...(asm.checkIns||{})}};
+    const cur=live.checkIns[unitId]||{};
+    if(present&&cur.present){toast("此戶已報到，不能重複",'err');return}
+    live.checkIns[unitId]={...cur,present};
+    await db.s(K(cid,'asm_live'),live);
+  };
+
+  // 委託
+  const doProxy=async(fromUnitId,toUnitId)=>{
+    if(fromUnitId===toUnitId){toast("不能委託給自己",'err');return}
+    const live={...asm,checkIns:{...(asm.checkIns||{})}};
+    const from=live.checkIns[fromUnitId]||{};
+    if(from.present){toast("此戶已到場，不需委託",'err');return}
+    if(from.proxyBy){toast("此戶已委託過，不能重複",'err');return}
+    const to=live.checkIns[toUnitId]||{};
+    if(!to.present){toast("受託人尚未報到，無法接受委託",'err');return}
+    const existing=to.proxyOf||[];
+    if(existing.includes(fromUnitId)){toast("此委託已登記",'err');return}
+    const maxProxy=parseInt(asm.settings?.maxProxyPerUnit||settings.maxProxyPerUnit)||1;
+    if(existing.length>=maxProxy){toast(`受託人已達委託上限（${maxProxy}戶）`,'err');return}
+    live.checkIns[fromUnitId]={...from,proxyBy:toUnitId};
+    live.checkIns[toUnitId]={...to,proxyOf:[...existing,fromUnitId]};
+    await db.s(K(cid,'asm_live'),live);toast("委託已登記",'ok');
+  };
+
+  const cancelProxy=async(fromUnitId)=>{
+    const live={...asm,checkIns:{...(asm.checkIns||{})}};
+    const from=live.checkIns[fromUnitId];if(!from?.proxyBy)return;
+    const toId=from.proxyBy;
+    const to=live.checkIns[toId]||{};
+    live.checkIns[fromUnitId]={...from,proxyBy:null};
+    live.checkIns[toId]={...to,proxyOf:(to.proxyOf||[]).filter(x=>x!==fromUnitId)};
+    await db.s(K(cid,'asm_live'),live);toast("委託已取消",'ok');
+  };
+
+  // 發起/結束某議題投票
+  const startVote=async(prop)=>{
+    const sec=prop.countdownSec||asm.settings.voteCountdownSec||120;
+    const live={...asm,currentVote:{proposalId:prop.id,startTs:nowTs(),deadline:nowTs()+sec*1000},results:{...(asm.results||{}),[prop.id]:asm.results?.[prop.id]||{votes:{}}}};
+    await db.s(K(cid,'asm_live'),live);toast("投票已開始",'ok');
+  };
+  const endVote=async()=>{
+    if(!asm.currentVote)return;
+    const pid=asm.currentVote.proposalId;
+    const prop=proposals.find(p=>p.id===pid);if(!prop)return;
+    // 結算
+    const checkIns=asm.checkIns||{};
+    const presentIds=Object.entries(checkIns).filter(([,r])=>r.present).map(([id])=>id);
+    const proxyPresent={};
+    presentIds.forEach(pid=>{
+      const r=checkIns[pid];
+      (r.proxyOf||[]).forEach(pf=>{proxyPresent[pf]=pid});
+    });
+    const all=[...presentIds,...Object.keys(proxyPresent)];
+    const votes=(asm.results?.[pid]?.votes)||{};
+    const W={yes:0,no:0,abs:0};
+    all.forEach(uid=>{
+      const v=votes[uid]||'abs';
+      const u=units.find(x=>x.id===uid);const w=unitPing(u);
+      W[v]=(W[v]||0)+w;
+    });
+    const totalAttend=W.yes+W.no+W.abs;
+    const totalPing=effectiveTotalPing(community,units);
+    const yesRatio=totalAttend?W.yes/totalAttend:0;
+    const yesOfAll=totalPing?W.yes/totalPing:0;
+    const thr=prop.isMajor?asm.settings.resolutionMajor:asm.settings.resolutionNormal;
+    let pass=yesRatio>=thr;
+    if(prop.isMajor&&asm.settings.majorRatioOfAll>0){
+      pass=pass&&(yesOfAll>=asm.settings.majorRatioOfAll);
+    }
+    const live={...asm,currentVote:null,results:{...(asm.results||{}),[pid]:{votes,ended:true,weights:W,yesRatio,yesOfAll,thr,pass,endedTs:nowTs()}}};
+    await db.s(K(cid,'asm_live'),live);toast(pass?"✓ 通過":"✕ 未通過",pass?'ok':'err');
+  };
+
+  // 代投
+  const proxyVote=async(proposalId,unitId,choice)=>{
+    const live={...asm};
+    const res=live.results?.[proposalId]||{votes:{}};
+    if(res.votes[unitId]){toast("該戶已投票，不能重複",'err');return}
+    res.votes={...res.votes,[unitId]:choice};
+    live.results={...(live.results||{}),[proposalId]:res};
+    await db.s(K(cid,'asm_live'),live);
+  };
+
+  // 議題 CRUD
+  const saveProposal=async(p)=>{
+    let L=[...proposals];
+    if(p.id){const i=L.findIndex(x=>x.id===p.id);if(i>=0)L[i]=p}else{p.id=uid();L.push(p)}
+    await saveProposals(L);setEditProp(null);toast("已儲存",'ok');
+  };
+  const delProposal=async(id)=>{if(!confirm("刪除議題？"))return;await saveProposals(proposals.filter(x=>x.id!==id));toast("已刪除",'ok')};
+
+  // 畫面分派
+  const phase=asm?.phase||'idle';
+  if(phase==='idle'||phase==='ended'||!asm){
+    // 尚未開始
+    return <AsmPrep cid={cid} settings={settings} proposals={proposals} history={history} editProp={editProp} setEditProp={setEditProp} saveProposal={saveProposal} delProposal={delProposal} startMeeting={startMeeting} units={units}/>;
+  }
+  if(phase==='checkin'){
+    return <AsmCheckin cid={cid} units={units} asm={asm} doCheckin={doCheckin} doProxy={doProxy} cancelProxy={cancelProxy} goMeeting={goMeeting} endMeeting={endMeeting} settings={settings}/>;
+  }
+  if(phase==='meeting'){
+    return <AsmMeeting cid={cid} units={units} proposals={proposals} asm={asm} user={user} startVote={startVote} endVote={endVote} proxyVote={proxyVote} endMeeting={endMeeting} doCheckin={doCheckin} doProxy={doProxy} setEditProp={setEditProp} editProp={editProp} saveProposal={saveProposal}/>;
+  }
+  return null;
+}
+
+// 預備階段
+function AsmPrep({cid,settings,proposals,history,editProp,setEditProp,saveProposal,delProposal,startMeeting,units}){
+  return <>
+    <CT sub={`下次會議：${settings.meetingDate||'未設定'}　報到 ${settings.checkinTime||'--:--'}　開會 ${settings.meetingTime||'--:--'}　抬頭：${settings.meetingHeadline||'（未設定）'}`}>區權大會</CT>
+    <Card style={{background:"linear-gradient(135deg,"+P.redL+","+P.ornL+")"}}>
+      <div style={{fontSize:15,fontWeight:700,color:P.red}}>本次會議尚未開始</div>
+      <div style={{fontSize:13,color:P.txt2,marginTop:4}}>請先於下方建立議題，於開會日準備好後按「開始區權會」進入報到階段</div>
+      <Btn onClick={startMeeting} bg={P.red} style={{width:"100%",marginTop:10}} disabled={proposals.length===0}>🗳 開始區權會</Btn>
+      {proposals.length===0&&<div style={{fontSize:12,color:P.red,marginTop:6}}>請至少建立一項議題</div>}
+    </Card>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",margin:"14px 0 6px"}}>
+      <div style={{fontSize:15,fontWeight:800,color:P.pri}}>本次議題（{proposals.length}）</div>
+      <Btn onClick={()=>setEditProp({title:"",desc:"",isMajor:false,countdownSec:settings.voteCountdownSec,photos:[]})} style={{padding:"6px 12px",fontSize:13}}>＋ 新增議題</Btn>
+    </div>
+    {proposals.length===0?<Empty icon="📋">尚無議題，請先建立（住戶可於登入後事先查看議題說明與照片）</Empty>:proposals.map((p,i)=><Card key={p.id}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+        <div style={{flex:1}}>
+          <div style={{fontSize:15,fontWeight:700,color:P.pri}}>案 {i+1}．{p.title} {p.isMajor?<Tag bg={P.redL} color={P.red}>重大</Tag>:<Tag bg={P.priL} color={P.pri}>普通</Tag>}</div>
+          <div style={{fontSize:13,color:P.txt,marginTop:6,whiteSpace:"pre-wrap"}}>{p.desc}</div>
+          {(p.photos||[]).length>0&&<div style={{marginTop:8,display:"flex",gap:6,flexWrap:"wrap"}}>
+            {(p.photos||[]).map((x,j)=><img key={j} src={x} style={{width:80,height:80,objectFit:"cover",borderRadius:8}}/>)}
+          </div>}
+          <div style={{fontSize:12,color:P.txt3,marginTop:6}}>投票倒數：{p.countdownSec||120} 秒</div>
+        </div>
+        <div style={{display:"flex",flexDirection:"column",gap:4}}>
+          <Btn onClick={()=>setEditProp(p)} bg={P.bluL} color={P.blu} style={{padding:"5px 10px",fontSize:12}}>編輯</Btn>
+          <Btn onClick={()=>delProposal(p.id)} bg={P.redL} color={P.red} style={{padding:"5px 10px",fontSize:12}}>刪除</Btn>
+        </div>
+      </div>
+    </Card>)}
+    {history.length>0&&<>
+      <div style={{fontSize:15,fontWeight:800,color:P.pri,margin:"16px 0 6px"}}>歷史紀錄（{history.length}）</div>
+      {history.slice(0,5).map(h=><Card key={h.id}>
+        <div style={{fontSize:14,fontWeight:700,color:P.pri}}>{fmt(h.date)}　{h.summary?.meetingHeadline||'區權大會'}</div>
+        <div style={{fontSize:12,color:P.txt2,marginTop:4}}>議題 {(h.proposals||[]).length} 項</div>
+      </Card>)}
+    </>}
+    {editProp&&<ProposalEditor p={editProp} onSave={saveProposal} onClose={()=>setEditProp(null)}/>}
+  </>;
+}
+
+function ProposalEditor({p,onSave,onClose}){
+  const [d,setD]=useState({...p,photos:p.photos||[]});
+  const addPhoto=e=>{
+    const f=e.target.files[0];if(!f)return;
+    const rd=new FileReader();
+    rd.onload=()=>setD(prev=>({...prev,photos:[...prev.photos,rd.result]}));
+    rd.readAsDataURL(f);
+  };
+  return <Modal open onClose={onClose} title={p.id?"編輯議題":"新增議題"} wide>
+    <Lb>議題標題 *</Lb><Inp value={d.title} onChange={e=>setD({...d,title:e.target.value})}/>
+    <Lb>議題說明</Lb><Txa value={d.desc} onChange={e=>setD({...d,desc:e.target.value})} style={{minHeight:120}}/>
+    <Lb>照片（可多張）</Lb>
+    <input type="file" accept="image/*" onChange={addPhoto} style={{fontSize:12}}/>
+    <div style={{marginTop:8,display:"flex",gap:6,flexWrap:"wrap"}}>
+      {d.photos.map((x,i)=><div key={i} style={{position:"relative"}}>
+        <img src={x} style={{width:80,height:80,objectFit:"cover",borderRadius:8}}/>
+        <button onClick={()=>setD({...d,photos:d.photos.filter((_,j)=>j!==i)})} style={{position:"absolute",top:-4,right:-4,width:20,height:20,borderRadius:"50%",border:"none",background:P.red,color:"#FFF",cursor:"pointer",fontSize:12}}>×</button>
+      </div>)}
+    </div>
+    <label style={{display:"flex",alignItems:"center",gap:8,padding:"10px 0"}}>
+      <input type="checkbox" checked={!!d.isMajor} onChange={e=>setD({...d,isMajor:e.target.checked})}/>
+      <span style={{fontSize:14}}>屬於「重大議題」（需較高通過門檻）</span>
+    </label>
+    <Lb>本題投票倒數秒數</Lb>
+    <Inp type="number" value={d.countdownSec} onChange={e=>setD({...d,countdownSec:parseInt(e.target.value)||120})}/>
+    <Btn onClick={()=>{if(!d.title)return alert("請輸入標題");onSave(d)}} style={{width:"100%",marginTop:10}}>儲存</Btn>
+  </Modal>;
+}
+
+// 報到階段：輸入戶號報到 + 獨立委託輸入
+function AsmCheckin({cid,units,asm,doCheckin,doProxy,cancelProxy,goMeeting,endMeeting,settings}){
+  const [checkinNo,setCheckinNo]=useState("");
+  const [proxyFrom,setProxyFrom]=useState("");
+  const [proxyTo,setProxyTo]=useState("");
+  const checkIns=asm.checkIns||{};
+  const asmS=asm.settings||{};
+  const meetingDate=asmS.meetingDate||settings.meetingDate||"";
+  const checkinTime=asmS.checkinTime||settings.checkinTime||"";
+  const meetingTime=asmS.meetingTime||settings.meetingTime||"";
+
+  const findUnitByNo=(no)=>{
+    const k=(no||"").trim();
+    if(!k)return null;
+    return units.find(u=>(u.unitNo||"").trim()===k)||null;
+  };
+
+  const submitCheckin=()=>{
+    const u=findUnitByNo(checkinNo);
+    if(!u){alert("查無此戶號：「"+checkinNo+"」");return}
+    const r=checkIns[u.id]||{};
+    if(r.present){alert("戶號 "+u.unitNo+" 已報到，無需重複");return}
+    if(r.proxyBy){alert("戶號 "+u.unitNo+" 已委託他人，請先取消委託再報到");return}
+    doCheckin(u.id,true);
+    setCheckinNo("");
+  };
+
+  const submitProxy=()=>{
+    const from=findUnitByNo(proxyFrom);
+    if(!from){alert("委託戶號無效：「"+proxyFrom+"」");return}
+    const to=findUnitByNo(proxyTo);
+    if(!to){alert("受託戶號無效：「"+proxyTo+"」");return}
+    if(from.id===to.id){alert("委託戶與受託戶不可相同");return}
+    doProxy(from.id,to.id);
+    setProxyFrom("");setProxyTo("");
+  };
+
+  // 已報到清單
+  const checkedUnits=units.filter(u=>checkIns[u.id]?.present);
+  // 委託清單
+  const proxyPairs=[];
+  Object.entries(checkIns).forEach(([uid,r])=>{
+    if(r.proxyBy){
+      const from=units.find(u=>u.id===uid);
+      const to=units.find(u=>u.id===r.proxyBy);
+      if(from&&to)proxyPairs.push({from,to});
+    }
+  });
+
+  return <>
+    <CT sub={`${meetingDate||'（未設定日期）'}　報到 ${checkinTime||'--:--'}　開會 ${meetingTime||'--:--'}`}>🗳 區權會 · 報到階段</CT>
+
+    <Card>
+      <Grid2>
+        <Btn onClick={goMeeting} bg={P.grn}>▶ 進入議程</Btn>
+        <Btn onClick={endMeeting} bg={P.red}>■ 結束會議</Btn>
+      </Grid2>
+    </Card>
+
+    <Card>
+      <div style={{fontSize:15,fontWeight:800,color:P.pri,marginBottom:8}}>✅ 住戶報到</div>
+      <Lb>輸入報到戶號</Lb>
+      <div style={{display:"flex",gap:6}}>
+        <Inp placeholder="例如：A-1 / 3F-2" value={checkinNo} onChange={e=>setCheckinNo(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')submitCheckin()}} style={{flex:1}}/>
+        <Btn onClick={submitCheckin} bg={P.grn}>報到</Btn>
+      </div>
+      <div style={{fontSize:12,color:P.txt3,marginTop:8}}>已報到 {checkedUnits.length} 戶</div>
+      {checkedUnits.length>0&&<div style={{marginTop:6,maxHeight:180,overflowY:"auto",border:"1px solid "+P.bdr,borderRadius:8,padding:6}}>
+        {checkedUnits.map(u=>{
+          const r=checkIns[u.id]||{};
+          return <div key={u.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"4px 6px",borderBottom:"1px dashed "+P.bdr,fontSize:13}}>
+            <span>{u.unitNo} {u.owner}{(r.proxyOf||[]).length>0?` ・代${r.proxyOf.length}戶`:''}</span>
+            <button onClick={()=>doCheckin(u.id,false)} style={{border:"none",background:P.redL,color:P.red,padding:"2px 8px",borderRadius:6,cursor:"pointer",fontSize:12}}>取消</button>
+          </div>;
+        })}
+      </div>}
+    </Card>
+
+    <Card>
+      <div style={{fontSize:15,fontWeight:800,color:P.pri,marginBottom:8}}>⇨ 書面委託</div>
+      <div style={{fontSize:12,color:P.txt3,marginBottom:6}}>受託人須已報到，且每戶受託不得超過 {asmS.maxProxyPerUnit||settings.maxProxyPerUnit||1} 戶</div>
+      <Grid2>
+        <div>
+          <Lb>委託戶（未到場者）</Lb>
+          <Inp placeholder="戶號" value={proxyFrom} onChange={e=>setProxyFrom(e.target.value)}/>
+        </div>
+        <div>
+          <Lb>受託戶（到場者）</Lb>
+          <Inp placeholder="戶號" value={proxyTo} onChange={e=>setProxyTo(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')submitProxy()}}/>
+        </div>
+      </Grid2>
+      <Btn onClick={submitProxy} bg={P.orn} style={{width:"100%",marginTop:8}}>送出委託</Btn>
+      <div style={{fontSize:12,color:P.txt3,marginTop:8}}>已登記委託 {proxyPairs.length} 筆</div>
+      {proxyPairs.length>0&&<div style={{marginTop:6,maxHeight:180,overflowY:"auto",border:"1px solid "+P.bdr,borderRadius:8,padding:6}}>
+        {proxyPairs.map(({from,to})=><div key={from.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"4px 6px",borderBottom:"1px dashed "+P.bdr,fontSize:13}}>
+          <span>{from.unitNo} ⇨ {to.unitNo}</span>
+          <button onClick={()=>cancelProxy(from.id)} style={{border:"none",background:P.ornL,color:P.orn,padding:"2px 8px",borderRadius:6,cursor:"pointer",fontSize:12}}>取消</button>
+        </div>)}
+      </div>}
+    </Card>
+  </>;
+}
+
+// 議程/投票階段
+function AsmMeeting({cid,units,proposals,asm,user,startVote,endVote,proxyVote,endMeeting,doCheckin,doProxy,setEditProp,editProp,saveProposal}){
+  const [now,setNow]=useState(nowTs());
+  useEffect(()=>{const t=setInterval(()=>setNow(nowTs()),500);return()=>clearInterval(t)},[]);
+
+  const cv=asm.currentVote;
+  const curProp=cv?proposals.find(p=>p.id===cv.proposalId):null;
+  const left=cv?Math.max(0,Math.floor((cv.deadline-now)/1000)):0;
+
+  // Auto end when time up
+  useEffect(()=>{
+    if(cv&&left===0&&now>=cv.deadline){endVote()}
+  },[left,cv]);
+
+  const checkIns=asm.checkIns||{};
+  const results=asm.results||{};
+
+  return <>
+    <CT sub="請管理者逐題點「開始投票」；住戶可於其手機端投票">🗳 區權會 · 議程階段</CT>
+
+    {cv&&curProp&&<Card style={{background:"linear-gradient(135deg,"+P.redL+","+P.ornL+")",borderLeft:"4px solid "+P.red}}>
+      <div style={{fontSize:13,color:P.red,fontWeight:700}}>▼ 當前投票</div>
+      <div style={{fontSize:17,fontWeight:800,color:P.red,marginTop:4}}>{curProp.title}</div>
+      <div style={{fontSize:24,fontWeight:900,textAlign:"center",margin:"10px 0",color:P.red,animation:left<=10?"blink 1s infinite":"none"}}>⏱ {Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</div>
+      <div style={{fontSize:13,color:P.txt2,whiteSpace:"pre-wrap"}}>{curProp.desc}</div>
+      <Btn onClick={endVote} bg={P.red} style={{width:"100%",marginTop:10}}>■ 結束本題投票</Btn>
+    </Card>}
+
+    <Card>
+      <Btn onClick={endMeeting} bg={P.red} style={{width:"100%"}}>■ 結束整個區權會</Btn>
+    </Card>
+
+    <div style={{fontSize:15,fontWeight:800,color:P.pri,margin:"12px 0 6px"}}>議題列表</div>
+    {proposals.map((p,i)=>{
+      const r=results[p.id];
+      const done=!!r?.ended;
+      const pass=r?.pass;
+      return <Card key={p.id} style={done?{borderLeft:"4px solid "+(pass?P.grn:P.red),background:pass?P.grnL:P.redL}:{}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+          <div style={{flex:1}}>
+            <div style={{fontSize:15,fontWeight:700,color:P.pri}}>
+              案 {i+1}．{p.title} {p.isMajor?<Tag bg={P.redL} color={P.red}>重大</Tag>:<Tag bg={P.priL} color={P.pri}>普通</Tag>}
+              {done&&<Tag bg={pass?P.grn:P.red} color="#FFF">{pass?'✓ 通過':'✕ 未通過'}</Tag>}
+            </div>
+            <div style={{fontSize:13,color:P.txt,marginTop:6,whiteSpace:"pre-wrap"}}>{p.desc}</div>
+            {done&&<div style={{fontSize:12,color:P.txt2,marginTop:6,padding:10,background:P.card,borderRadius:8}}>
+              同意 {n2(r.weights.yes)}坪　反對 {n2(r.weights.no)}坪　棄權 {n2(r.weights.abs)}坪<br/>
+              同意比 {pct(r.yesRatio)}（門檻 {pct(r.thr)}）{p.isMajor&&asm.settings.majorRatioOfAll>0?<><br/>同意/總權數 {pct(r.yesOfAll)}（門檻 {pct(asm.settings.majorRatioOfAll)}）</>:null}
+            </div>}
+          </div>
+          {!done&&!cv&&<Btn onClick={()=>startVote(p)} bg={P.red} style={{padding:"6px 12px",fontSize:12}}>▶ 開始</Btn>}
+        </div>
+      </Card>;
+    })}
+
+    {/* 補報到/補委託 */}
+    <div style={{fontSize:15,fontWeight:800,color:P.pri,margin:"12px 0 6px"}}>遲到補登</div>
+    <Card>
+      <div style={{fontSize:12,color:P.txt3}}>會議中仍可補報到或補登委託</div>
+      <AsmLateCheckin units={units} asm={asm} doCheckin={doCheckin} doProxy={doProxy}/>
+    </Card>
+  </>;
+}
+
+function AsmLateCheckin({units,asm,doCheckin,doProxy}){
+  const [checkinNo,setCheckinNo]=useState("");
+  const [proxyFrom,setProxyFrom]=useState("");
+  const [proxyTo,setProxyTo]=useState("");
+  const checkIns=asm.checkIns||{};
+  const findUnitByNo=(no)=>{
+    const k=(no||"").trim();if(!k)return null;
+    return units.find(u=>(u.unitNo||"").trim()===k)||null;
+  };
+  const submitCheckin=()=>{
+    const u=findUnitByNo(checkinNo);
+    if(!u){alert("查無此戶號");return}
+    const r=checkIns[u.id]||{};
+    if(r.present){alert("此戶已報到");return}
+    doCheckin(u.id,true);setCheckinNo("");
+  };
+  const submitProxy=()=>{
+    const from=findUnitByNo(proxyFrom);if(!from){alert("委託戶號無效");return}
+    const to=findUnitByNo(proxyTo);if(!to){alert("受託戶號無效");return}
+    if(from.id===to.id){alert("不能相同");return}
+    doProxy(from.id,to.id);setProxyFrom("");setProxyTo("");
+  };
+  return <>
+    <div style={{display:"flex",gap:6,marginTop:8}}>
+      <Inp placeholder="補報到戶號" value={checkinNo} onChange={e=>setCheckinNo(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')submitCheckin()}} style={{flex:1}}/>
+      <Btn onClick={submitCheckin} bg={P.grn} style={{padding:"6px 14px",fontSize:13}}>報到</Btn>
+    </div>
+    <div style={{display:"flex",gap:6,marginTop:8}}>
+      <Inp placeholder="委託戶" value={proxyFrom} onChange={e=>setProxyFrom(e.target.value)} style={{flex:1}}/>
+      <Inp placeholder="受託戶" value={proxyTo} onChange={e=>setProxyTo(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')submitProxy()}} style={{flex:1}}/>
+      <Btn onClick={submitProxy} bg={P.orn} style={{padding:"6px 14px",fontSize:13}}>委託</Btn>
+    </div>
+  </>;
+}
+
+// ═══════════════════════════════════════════
+// 住戶端
+// ═══════════════════════════════════════════
+function ResidentApp({user,logout,toast}){
+  const cid=user.cid;
+  const [community,setCommunity]=useState(null);
+  const [settings,setSettings]=useState(DEFAULT_SETTINGS);
+  const [units,setUnits]=useState([]);
+  const [positions,setPositions]=useState([]);
+  const [asm,setAsm]=useState(null);
+  const [proposals,setProposals]=useState([]);
+  const [announce,setAnnounce]=useState([]);
+  const [drawer,setDrawer]=useState(false);
+  const [page,setPage]=useState('home');
+
+  const reload=useCallback(async()=>{
+    const coms=await db.g('communities')||[];
+    const c=coms.find(x=>x.id===cid);setCommunity(c||null);
+    setSettings({...DEFAULT_SETTINGS,communityName:c?.name||DEFAULT_SETTINGS.communityName,...(await db.g(K(cid,'settings'))||{})});
+    setUnits(await db.g(K(cid,'units'))||c?.units||[]);
+    setPositions(await db.g(K(cid,'positions'))||[]);
+    setProposals(await db.g(K(cid,'asm_proposals'))||[]);
+    setAnnounce(await db.g(K(cid,'announce'))||[]);
+  },[cid]);
+  useEffect(()=>{reload()},[reload]);
+  useEffect(()=>{if(cid)return db.sub(K(cid,'asm_live'),v=>setAsm(v))},[cid]);
+  useEffect(()=>{if(cid)return db.sub(K(cid,'asm_proposals'),v=>v&&setProposals(v))},[cid]);
+
+  if(!community)return <div style={{padding:30,textAlign:"center",color:P.txt2}}>載入中…<Btn onClick={logout} style={{marginTop:14}}>登出</Btn></div>;
+
+  const myUnit=units.find(u=>u.id===user.unitId);
+  const pgs={
+    home:{n:"首頁",i:"🏡"},
+    asm:{n:"區權大會",i:"🗳"},
+    announce:{n:"公告",i:"📢"},
+    finance:{n:"財務",i:"💰"},
+    journal:{n:"工作日誌",i:"📓"},
+    repair:{n:"修繕紀錄",i:"🔧"},
+    meeting:{n:"會議紀錄",i:"📝"},
+    event:{n:"活動紀錄",i:"🎉"}
+  };
+  const visible=Object.keys(pgs).filter(k=>{
+    if(k==='home'||k==='asm'||k==='announce')return true;
+    return canSee(user,{units},k);
+  });
+
+  return <>
+    <TopBar settings={settings} asm={asm} community={community} units={units} onMenu={()=>setDrawer(true)} right={<HBtn onClick={logout} style={{fontSize:13,padding:"6px 12px"}}>登出</HBtn>}/>
+    {drawer&&<ResDrawer onClose={()=>setDrawer(false)} user={user} community={community} myUnit={myUnit} pgs={pgs} visible={visible} current={page} onPick={k=>{setPage(k);setDrawer(false)}}/>}
+    <div style={Z.main}>
+      {page==='home'&&<ResHome user={user} myUnit={myUnit} community={community} asm={asm} announce={announce} proposals={proposals} go={setPage} units={units} positions={positions}/>}
+      {page==='asm'&&<ResAsm cid={cid} user={user} myUnit={myUnit} units={units} asm={asm} proposals={proposals} settings={settings} toast={toast}/>}
+      {page==='announce'&&<ResList cid={cid} storeKey="announce" title="公告" icon="📢"/>}
+      {page==='finance'&&<ResFinance cid={cid}/>}
+      {['journal','repair','meeting','event'].includes(page)&&<ResList cid={cid} storeKey={page} title={pgs[page].n} icon={pgs[page].i}/>}
+    </div>
+  </>;
+}
+
+function ResDrawer({onClose,user,community,myUnit,pgs,visible,current,onPick}){
+  return <>
+    <div style={Z.ov} onClick={onClose}/>
+    <div style={Z.dw}>
+      <div style={{...Z.dwH,background:"linear-gradient(135deg,"+P.pri+","+P.priD+")",color:"#FFFEFA"}}>
+        <div style={{fontSize:20,fontWeight:800}}>{community.name}</div>
+        <div style={{fontSize:13,opacity:.85,marginTop:4}}>{user.unitNo}　{myUnit?.owner||''}</div>
+        {myUnit?.position&&<Tag bg="rgba(255,255,255,.22)" color="#FFF">{myUnit.position}</Tag>}
+      </div>
+      {visible.map(k=><div key={k} style={{...Z.dwI,background:current===k?P.priXL:"transparent",color:current===k?P.pri:P.txt,fontWeight:current===k?700:500}} onClick={()=>onPick(k)}>
+        <span style={{fontSize:22}}>{pgs[k].i}</span><span>{pgs[k].n}</span>
+      </div>)}
+    </div>
+  </>;
+}
+
+function ResHome({user,myUnit,community,asm,announce,proposals,go,units,positions}){
+  const myCheckin=asm?.checkIns?.[user.unitId];
+  const asmActive=asm&&asm.phase&&asm.phase!=='ended'&&asm.phase!=='idle';
+  const totalU=effectiveTotalUnits(community,units);
+  const totalP=effectiveTotalPing(community,units);
+  const posList=(positions||[]).map(p=>{
+    const holder=units.find(u=>u.position===p.name);
+    return {...p,holder};
+  });
+  return <>
+    <Card style={{background:"linear-gradient(135deg,"+P.priL+","+P.priXL+")"}}>
+      <div style={{fontSize:22,fontWeight:800,color:P.pri}}>{community.name}</div>
+      <div style={{fontSize:14,color:P.txt2,marginTop:6}}>{user.unitNo}　{myUnit?.owner||''}</div>
+      {myUnit&&<div style={{fontSize:12,color:P.txt3,marginTop:4}}>坪數 {n2(myUnit.ping)}坪　|　您的權數 {pct(unitPing(myUnit)/(totalP||1))}</div>}
+    </Card>
+
+    <Card>
+      <div style={{fontSize:15,fontWeight:800,color:P.pri,marginBottom:8}}>🏢 社區概況</div>
+      {community.address&&<div style={{fontSize:13,color:P.txt,marginBottom:4}}>地址：{community.address}</div>}
+      <div style={{display:"flex",gap:10,fontSize:13,color:P.txt,marginTop:4,flexWrap:"wrap"}}>
+        <div>總戶數 <b>{totalU}</b> 戶</div>
+        <div>總坪數 <b>{n2(totalP)}</b> 坪</div>
+      </div>
+    </Card>
+
+    {posList.length>0&&<Card>
+      <div style={{fontSize:15,fontWeight:800,color:P.pri,marginBottom:8}}>👥 管理委員</div>
+      {posList.map(p=><div key={p.id} style={{display:"flex",justifyContent:"space-between",padding:"6px 0",borderBottom:"1px dashed "+P.bdr,fontSize:13}}>
+        <span style={{color:P.pri,fontWeight:700}}>{p.name}</span>
+        <span style={{color:P.txt2}}>{p.holder?`${p.holder.unitNo}　${p.holder.owner||''}`:'（從缺）'}</span>
+      </div>)}
+    </Card>}
+
+    {asmActive&&<Card style={{background:P.redL,borderLeft:"4px solid "+P.red}}>
+      <div style={{fontSize:15,fontWeight:800,color:P.red}}>🗳 區權大會進行中</div>
+      <div style={{fontSize:13,color:P.txt,marginTop:4}}>階段：{asm.phase==='checkin'?'報到中':asm.phase==='meeting'?'議程進行':'投票中'}</div>
+      <div style={{fontSize:13,color:P.txt,marginTop:2}}>您的狀態：{myCheckin?.present?'✓ 已報到':(myCheckin?.proxyBy?'已委託他人':'尚未報到')}</div>
+      <Btn onClick={()=>go('asm')} bg={P.red} style={{width:"100%",marginTop:8}}>進入區權會</Btn>
+    </Card>}
+
+    {proposals.length>0&&<Card>
+      <CT sub="可事先查看本次會議議題">📋 本次會議議題</CT>
+      {proposals.map((p,i)=><div key={p.id} style={{padding:"8px 0",borderBottom:"1px dashed "+P.bdr}}>
+        <div style={{fontSize:14,fontWeight:700,color:P.pri}}>案 {i+1}．{p.title} {p.isMajor?<Tag bg={P.redL} color={P.red}>重大</Tag>:<Tag bg={P.priL} color={P.pri}>普通</Tag>}</div>
+        <div style={{fontSize:12,color:P.txt2,marginTop:2}}>{(p.desc||'').slice(0,80)}{p.desc?.length>80?'…':''}</div>
+      </div>)}
+      <Btn onClick={()=>go('asm')} bg={P.priL} color={P.pri} style={{width:"100%",marginTop:8}}>查看議題詳情</Btn>
+    </Card>}
+
+    {announce.length>0&&<Card>
+      <CT sub="最新公告">📢 公告</CT>
+      {announce.slice(0,3).map(a=><div key={a.id} style={{padding:"8px 0",borderBottom:"1px dashed "+P.bdr}}>
+        <div style={{fontSize:14,fontWeight:700,color:P.pri}}>{a.title}</div>
+        <div style={{fontSize:12,color:P.txt3}}>{fmt(a.date)}</div>
+      </div>)}
+      <Btn onClick={()=>go('announce')} bg={P.priL} color={P.pri} style={{width:"100%",marginTop:8}}>全部公告</Btn>
+    </Card>}
+  </>;
+}
+
+// 住戶區權會畫面
+function ResAsm({cid,user,myUnit,units,asm,proposals,settings,toast}){
+  const [now,setNow]=useState(nowTs());
+  useEffect(()=>{const t=setInterval(()=>setNow(nowTs()),500);return()=>clearInterval(t)},[]);
+
+  const myCheckin=asm?.checkIns?.[user.unitId];
+  const canVote=myCheckin?.present||!!myCheckin?.proxyBy;
+
+  // 事前：顯示議題
+  if(!asm||asm.phase==='idle'||asm.phase==='ended'){
+    return <>
+      <CT sub={`預計 ${settings.meetingDate||'（日期未定）'}　${settings.meetingHeadline||''}`}>🗳 本次區權大會議題</CT>
+      {proposals.length===0?<Empty icon="📋">尚無議題</Empty>:proposals.map((p,i)=><Card key={p.id}>
+        <div style={{fontSize:15,fontWeight:700,color:P.pri}}>案 {i+1}．{p.title} {p.isMajor?<Tag bg={P.redL} color={P.red}>重大</Tag>:<Tag bg={P.priL} color={P.pri}>普通</Tag>}</div>
+        <div style={{fontSize:13,color:P.txt,marginTop:8,whiteSpace:"pre-wrap"}}>{p.desc}</div>
+        {(p.photos||[]).length>0&&<div style={{marginTop:10,display:"flex",gap:6,flexWrap:"wrap"}}>
+          {(p.photos||[]).map((x,j)=><img key={j} src={x} style={{width:100,height:100,objectFit:"cover",borderRadius:8}}/>)}
+        </div>}
+      </Card>)}
+    </>;
+  }
+
+  const cv=asm.currentVote;
+  const curProp=cv?proposals.find(p=>p.id===cv.proposalId):null;
+  const left=cv?Math.max(0,Math.floor((cv.deadline-now)/1000)):0;
+  const results=asm.results||{};
+
+  // 住戶可代表自己+所有委託他的人來投票
+  const canVoteFor=[user.unitId,...(myCheckin?.proxyOf||[])];
+
+  const cast=async(uid,choice)=>{
+    if(!cv||!canVote){toast("目前不能投票",'err');return}
+    const res=asm.results?.[cv.proposalId]||{votes:{}};
+    if(res.votes[uid]){toast("已投過，不能重複",'err');return}
+    const live={...asm,results:{...(asm.results||{}),[cv.proposalId]:{...res,votes:{...res.votes,[uid]:choice}}}};
+    await db.s(K(cid,'asm_live'),live);toast("✓ 已投票",'ok');
+  };
+
+  return <>
+    <CT>🗳 區權會 {asm.phase==='checkin'?'· 報到中':asm.phase==='meeting'?'· 議程進行':''}</CT>
+
+    <Card>
+      <div style={{fontSize:15,fontWeight:700,color:P.pri}}>您的狀態</div>
+      <div style={{fontSize:13,color:P.txt,marginTop:6}}>
+        {myCheckin?.present?<>✓ 已報到{(myCheckin.proxyOf||[]).length>0?`　代表 ${myCheckin.proxyOf.length} 戶`:''}</>:
+          myCheckin?.proxyBy?<>已委託給 {units.find(u=>u.id===myCheckin.proxyBy)?.unitNo||''}</>:
+          '尚未報到（請向管理者洽詢）'}
+      </div>
+    </Card>
+
+    {cv&&curProp&&canVote&&!results[cv.proposalId]?.ended&&<Card style={{background:"linear-gradient(135deg,"+P.redL+","+P.ornL+")",borderLeft:"4px solid "+P.red}}>
+      <div style={{fontSize:13,color:P.red,fontWeight:700}}>▼ 投票中</div>
+      <div style={{fontSize:18,fontWeight:800,color:P.red,marginTop:4}}>{curProp.title}</div>
+      <div style={{fontSize:24,fontWeight:900,textAlign:"center",margin:"10px 0",color:P.red,animation:left<=10?"blink 1s infinite":"none"}}>⏱ {Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</div>
+      <div style={{fontSize:13,color:P.txt2,whiteSpace:"pre-wrap",marginBottom:10}}>{curProp.desc}</div>
+      {canVoteFor.map(uid=>{
+        const u=units.find(x=>x.id===uid);if(!u)return null;
+        const voted=asm.results?.[cv.proposalId]?.votes?.[uid];
+        return <div key={uid} style={{marginBottom:10,padding:10,background:P.card,borderRadius:8}}>
+          <div style={{fontSize:13,fontWeight:700,color:P.pri}}>{u.unitNo} {u.owner} {uid!==user.unitId&&<Tag bg={P.ornL} color={P.orn}>委託</Tag>}</div>
+          {voted?<div style={{marginTop:6,fontSize:13,color:P.grn,fontWeight:700}}>已投：{voted==='yes'?'同意':voted==='no'?'反對':'棄權'}</div>:
+            <Grid2 cols={3} g={6}>
+              <Btn onClick={()=>cast(uid,'yes')} bg={P.grn} style={{padding:"10px"}}>同意</Btn>
+              <Btn onClick={()=>cast(uid,'no')} bg={P.red} style={{padding:"10px"}}>反對</Btn>
+              <Btn onClick={()=>cast(uid,'abs')} bg={P.txt2} style={{padding:"10px"}}>棄權</Btn>
+            </Grid2>}
+        </div>;
+      })}
+    </Card>}
+
+    {/* 議題列表 + 監看 */}
+    <div style={{fontSize:15,fontWeight:800,color:P.pri,margin:"12px 0 6px"}}>議題狀態</div>
+    {proposals.map((p,i)=>{
+      const r=results[p.id];
+      const done=!!r?.ended;
+      const pass=r?.pass;
+      return <Card key={p.id} style={done?{borderLeft:"4px solid "+(pass?P.grn:P.red),background:pass?P.grnL:P.redL}:{}}>
+        <div style={{fontSize:15,fontWeight:700,color:P.pri}}>
+          案 {i+1}．{p.title}
+          {done&&<Tag bg={pass?P.grn:P.red} color="#FFF">{pass?'✓ 通過':'✕ 未通過'}</Tag>}
+          {cv?.proposalId===p.id&&!done&&<Tag bg={P.red} color="#FFF">投票中</Tag>}
+        </div>
+        <div style={{fontSize:13,color:P.txt,marginTop:6,whiteSpace:"pre-wrap"}}>{p.desc}</div>
+        {(p.photos||[]).length>0&&<div style={{marginTop:8,display:"flex",gap:6,flexWrap:"wrap"}}>
+          {(p.photos||[]).map((x,j)=><img key={j} src={x} style={{width:80,height:80,objectFit:"cover",borderRadius:8}}/>)}
+        </div>}
+        {done&&<div style={{fontSize:12,color:P.txt2,marginTop:8,padding:10,background:P.card,borderRadius:8}}>
+          同意 {n2(r.weights.yes)}坪 · 反對 {n2(r.weights.no)}坪 · 棄權 {n2(r.weights.abs)}坪　同意比 {pct(r.yesRatio)}（門檻 {pct(r.thr)}）
+        </div>}
+      </Card>;
+    })}
+  </>;
+}
+
+// 住戶端財務視圖（僅檢視，依權限）
+function ResFinance({cid}){
+  const [inc,setInc]=useState([]);
+  const [exp,setExp]=useState([]);
+  const [tab,setTab]=useState('inc');
+  useEffect(()=>{(async()=>{
+    setInc(await db.g(K(cid,'fin_inc'))||[]);
+    setExp(await db.g(K(cid,'fin_exp'))||[]);
+  })()},[cid]);
+  const list=tab==='inc'?inc:exp;
+  return <>
+    <CT>💰 財務報表</CT>
+    <div style={{display:"flex",background:P.bgW,padding:4,borderRadius:12,marginBottom:10}}>
+      <button onClick={()=>setTab('inc')} style={{...Z.tabBtn,...(tab==='inc'?Z.tabAct:{})}}>收入</button>
+      <button onClick={()=>setTab('exp')} style={{...Z.tabBtn,...(tab==='exp'?Z.tabAct:{})}}>支出</button>
+    </div>
+    {list.length===0?<Empty icon="💰">尚無紀錄</Empty>:list.map(r=><Card key={r.id}>
+      <div style={{display:"flex",justifyContent:"space-between"}}>
+        <div>
+          <div style={{fontSize:14,fontWeight:700,color:P.pri}}>{r.item}</div>
+          <div style={{fontSize:12,color:P.txt3}}>{fmt(r.date)}　{r.payer||''}</div>
+        </div>
+        <div style={{fontSize:16,fontWeight:800,color:tab==='inc'?P.grn:P.red}}>{tab==='inc'?'+':'-'}{moneyFmt(r.amount)}</div>
+      </div>
+    </Card>)}
+  </>;
+}
+
+function ResList({cid,storeKey,title,icon}){
+  const [list,setList]=useState([]);
+  useEffect(()=>{(async()=>setList(await db.g(K(cid,storeKey))||[]))()},[cid,storeKey]);
+  return <>
+    <CT>{icon} {title}</CT>
+    {list.length===0?<Empty icon={icon}>尚無紀錄</Empty>:list.map(r=><Card key={r.id}>
+      <div style={{fontSize:15,fontWeight:700,color:P.pri}}>{r.title}</div>
+      <div style={{fontSize:12,color:P.txt3,marginTop:2}}>{fmt(r.date)}</div>
+      <div style={{fontSize:13,color:P.txt,marginTop:6,whiteSpace:"pre-wrap"}}>{r.content}</div>
+      {(r.photos||[]).length>0&&<div style={{marginTop:8,display:"flex",gap:6,flexWrap:"wrap"}}>
+        {(r.photos||[]).map((p,i)=><img key={i} src={p} style={{width:80,height:80,objectFit:"cover",borderRadius:8}}/>)}
+      </div>}
+    </Card>)}
+  </>;
+}
+
+// ═══ 啟動 ═══
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
